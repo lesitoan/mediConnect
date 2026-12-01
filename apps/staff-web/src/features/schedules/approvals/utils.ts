@@ -7,7 +7,8 @@ export function getApprovalStatusLabel(
   status: ApprovalRequestStatus,
   isUrgent?: boolean,
 ): string {
-  if (isUrgent || status === "URGENT") return "Khẩn cấp";
+  if (status === "URGENT" || (isUrgent && status === "PENDING"))
+    return "Khẩn cấp";
   switch (status) {
     case "APPROVED":
       return "Đã duyệt";
@@ -28,7 +29,8 @@ export function getApprovalStatusBadgeVariant(
   status: ApprovalRequestStatus,
   isUrgent?: boolean,
 ): "danger" | "success" | "warning" | "neutral" {
-  if (isUrgent || status === "URGENT") return "danger";
+  if (status === "URGENT" || (isUrgent && status === "PENDING"))
+    return "danger";
   switch (status) {
     case "APPROVED":
       return "success";

@@ -9,7 +9,7 @@ import {
   useGetLeaveImpactQuery,
   useGetReplacementSlotsQuery,
   useApproveScheduleRequestMutation,
-  useProposeExceptionMutation,
+  useProposeApprovalExceptionMutation,
   useRejectScheduleRequestMutation,
 } from "../../services/approvalsApi";
 import { Check, Calendar, Clock, UserCheck } from "lucide-react";
@@ -45,7 +45,7 @@ export function RequestApprovalModal({
   const [rejectRequest, { isLoading: isRejecting, reset: resetReject }] =
     useRejectScheduleRequestMutation();
   const [proposeException, { isLoading: isProposing }] =
-    useProposeExceptionMutation();
+    useProposeApprovalExceptionMutation();
   const { currentData: detailedRequest } = useGetApprovalRequestQuery(
     request?.id ?? "",
     { skip: !isOpen || !request },
@@ -76,6 +76,7 @@ export function RequestApprovalModal({
     values: { notes: string },
   ) => {
     if (!activeRequest || !canReview || isSubmitting) return;
+    if (decision === "APPROVE" && activeRequest.status !== "PENDING") return;
     try {
       if (decision === "APPROVE") {
         const result = await approveRequest({

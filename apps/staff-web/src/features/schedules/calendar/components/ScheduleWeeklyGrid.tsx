@@ -1,9 +1,11 @@
 "use client";
 
+import { useMemo } from "react";
 import type {
   DoctorScheduleRow,
   ScheduleStatistics,
 } from "../types/scheduleTypes";
+import { getVietnamDate } from "@/lib/dateUtils";
 import { cn } from "@/lib/utils";
 import { formatScheduleDate } from "../utils";
 import { ScheduleShiftCard } from "./ScheduleShiftCard";
@@ -22,12 +24,7 @@ export function ScheduleWeeklyGrid({
   statistics,
   totalDoctors,
 }: ScheduleWeeklyGridProps) {
-  const today = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
+  const today = useMemo(() => getVietnamDate(), []);
   return (
     <>
       <div className="w-full overflow-x-auto">

@@ -26,11 +26,11 @@ function mapGroups(items: BackendException[]): ExceptionGroup[] {
   return [...groups.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-export const exceptionsApi = baseApi.enhanceEndpoints({ addTagTypes: ["APPOINTMENT_EXCEPTIONS"] }).injectEndpoints({
+export const exceptionsApi = baseApi.enhanceEndpoints({ addTagTypes: ["APPOINTMENT_EXCEPTIONS", "SCHEDULE_APPROVALS"] }).injectEndpoints({
   endpoints: (build) => ({
     getExceptionGroups: build.query<ExceptionGroup[], void>({ query: () => ({ url: "/admin/schedule-exceptions" }), transformResponse: (response: ApiResponse<BackendException[]>) => mapGroups(response.data), providesTags: [{ type: "APPOINTMENT_EXCEPTIONS", id: "LIST" }] }),
     getReplacementDoctors: build.query<Doctor[], { specialtyId: string }>({ query: ({ specialtyId }) => ({ url: "/admin/doctors", params: { specialtyId, page: 1, limit: 100 } }), transformResponse: (response: ApiResponse<Doctor[]>) => response.data }),
-    proposeException: build.mutation<void, { exceptionId: string; resolution: "REASSIGNED" | "CANCELLED"; toDoctorId?: string; reason?: string }>({ query: ({ exceptionId, ...data }) => ({ url: `/admin/schedule-exceptions/${encodeURIComponent(exceptionId)}/propose`, method: "POST", data }), invalidatesTags: [{ type: "APPOINTMENT_EXCEPTIONS", id: "LIST" }] }),
+    proposeException: build.mutation<void, { exceptionId: string; resolution: "REASSIGNED" | "CANCELLED"; toDoctorId?: string; reason?: string }>({ query: ({ exceptionId, ...data }) => ({ url: `/admin/schedule-exceptions/${encodeURIComponent(exceptionId)}/propose`, method: "POST", data }), invalidatesTags: [{ type: "APPOINTMENT_EXCEPTIONS", id: "LIST" }, "SCHEDULE_APPROVALS"] }),
   }),
 });
 
