@@ -60,9 +60,12 @@ export class DiagnosticResultFilesService {
     return {
       id,
       name:
-        file.originalname
-          .replace(/[\\/]/g, '_')
-          .replace(/[\u0000-\u001f\u007f]/g, '')
+        Array.from(file.originalname.replace(/[\\/]/g, '_'))
+          .filter((char) => {
+            const code = char.charCodeAt(0);
+            return code >= 0x20 && code !== 0x7f;
+          })
+          .join('')
           .trim()
           .slice(0, 255) || `ket-qua.${extension}`,
       mimeType: file.mimetype,
@@ -74,12 +77,12 @@ export class DiagnosticResultFilesService {
   async read(id: string, mimeType: string): Promise<Buffer> {
     try {
       return await readFile(this.filePath(id, mimeType));
-    } catch (error) {
+    } catch (error: unknown) {
       if (
         typeof error === 'object' &&
         error !== null &&
         'code' in error &&
-        error.code === 'ENOENT'
+        (error as { code?: unknown }).code === 'ENOENT'
       )
         throw new NotFoundException('Không tìm thấy tệp kết quả.');
       throw error;
@@ -89,23 +92,19 @@ export class DiagnosticResultFilesService {
   async remove(id: string, mimeType: string): Promise<void> {
     try {
       await unlink(this.filePath(id, mimeType));
-    } catch (error) {
+    } catch (error: unknown) {
       if (
         typeof error === 'object' &&
         error !== null &&
         'code' in error &&
-        error.code === 'ENOENT'
+        (error as { code?: unknown }).code === 'ENOENT'
       )
         throw new NotFoundException('Không tìm thấy tệp kết quả cần xóa.');
       throw error;
     }
   }
 
-  async restore(
-    id: string,
-    mimeType: string,
-    buffer: Buffer,
-  ): Promise<void> {
+  async restore(id: string, mimeType: string, buffer: Buffer): Promise<void> {
     await writeFile(this.filePath(id, mimeType), buffer, {
       flag: 'wx',
       mode: 0o600,
@@ -133,9 +132,9 @@ export class DiagnosticResultFilesService {
         buffer[2] === 0xff
       );
     if (mimeType === 'image/png')
-      return buffer.subarray(0, 8).equals(
-        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-      );
+      return buffer
+        .subarray(0, 8)
+        .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
     return (
       mimeType === 'image/webp' &&
       buffer.length >= 12 &&

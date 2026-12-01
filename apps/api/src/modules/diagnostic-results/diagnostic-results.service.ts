@@ -49,7 +49,9 @@ function readOrders(data: LabData): Record<string, unknown>[] {
   return Array.isArray(data.orders) ? data.orders.filter(isRecord) : [];
 }
 
-function readFiles(data: LabData): (DiagnosticResultFile & { orderRef: string })[] {
+function readFiles(
+  data: LabData,
+): (DiagnosticResultFile & { orderRef: string })[] {
   return Array.isArray(data.resultFiles)
     ? data.resultFiles.filter(
         (file): file is DiagnosticResultFile & { orderRef: string } =>
@@ -64,13 +66,28 @@ function readFiles(data: LabData): (DiagnosticResultFile & { orderRef: string })
     : [];
 }
 
+function getOrderRef(order: Record<string, unknown>): string {
+  if (typeof order.orderRef === 'string' && order.orderRef)
+    return order.orderRef;
+  return typeof order.service === 'string' ? order.service : '';
+}
+
+function matchesOrderRef(
+  order: Record<string, unknown>,
+  ref: unknown,
+): boolean {
+  return (
+    typeof ref === 'string' &&
+    Boolean(ref) &&
+    (order.orderRef === ref || order.service === ref)
+  );
+}
+
 function findOrderIndex(
   orders: Record<string, unknown>[],
   orderRef: string,
 ): number {
-  return orders.findIndex(
-    (order) => order.service === orderRef || order.orderRef === orderRef,
-  );
+  return orders.findIndex((order) => matchesOrderRef(order, orderRef));
 }
 
 function getOrderStatus(
@@ -85,7 +102,7 @@ function getOrderStatus(
     return order.status;
   const hasResult = Array.isArray(data.results)
     ? data.results.some(
-        (result) => isRecord(result) && result.orderRef === order.service,
+        (result) => isRecord(result) && matchesOrderRef(order, result.orderRef),
       )
     : false;
   return hasResult ? 'COMPLETED' : 'WAITING';
@@ -111,7 +128,8 @@ export class DiagnosticResultsService {
       const canProcess =
         !examination.isLocked &&
         (examination.status === 'IN_PROGRESS' ||
-          examination.status === 'WAITING_RESULTS');
+          examination.status === 'WAITING_RESULTS' ||
+          examination.status === 'PAUSED');
       return (examination.labOrderItems ?? [])
         .filter((order) => canProcess || order.status === 'COMPLETED')
         .map((order) => ({
@@ -135,7 +153,7 @@ export class DiagnosticResultsService {
     expectedUpdatedAt: string,
     user: CurrentUserDto,
   ) {
-    await this.assertAccess(careSessionId, user);
+    this.assertAccess(user);
     return this.prisma.$transaction(
       async (tx) => {
         const session = await tx.careSession.findUnique({
@@ -178,7 +196,9 @@ export class DiagnosticResultsService {
         );
         const updated = await tx.consultation.update({
           where: { id: session.consultation.id },
-          data: { labOrderNotes: JSON.stringify({ ...data, orders: nextOrders }) },
+          data: {
+            labOrderNotes: JSON.stringify({ ...data, orders: nextOrders }),
+          },
         });
         await this.auditLogs.record(
           {
@@ -211,7 +231,7 @@ export class DiagnosticResultsService {
     dto: SaveDiagnosticResultDraftDto,
     user: CurrentUserDto,
   ) {
-    await this.assertAccess(careSessionId, user);
+    this.assertAccess(user);
     return this.prisma.$transaction(
       async (tx) => {
         const session = await tx.careSession.findUnique({
@@ -239,9 +259,7 @@ export class DiagnosticResultsService {
           return { updatedAt: session.consultation.updatedAt.toISOString() };
 
         const nextOrders = orders.map((order, index) =>
-          index === orderIndex
-            ? { ...order, draftResult: dto.result }
-            : order,
+          index === orderIndex ? { ...order, draftResult: dto.result } : order,
         );
         const updated = await tx.consultation.update({
           where: { id: session.consultation.id },
@@ -261,7 +279,7 @@ export class DiagnosticResultsService {
     uploads: DiagnosticResultUpload[],
     user: CurrentUserDto,
   ) {
-    await this.assertAccess(careSessionId, user);
+    this.assertAccess(user);
     if (!uploads.length)
       throw new BadRequestException('Chưa chọn ảnh kết quả.');
     if (uploads.length > MAX_DIAGNOSTIC_IMAGES)
@@ -290,12 +308,16 @@ export class DiagnosticResultsService {
             throw new BadRequestException(
               'orderRef does not match an ordered service',
             );
-          if (getOrderStatus(data, orders[orderIndex]) !== 'IN_PROGRESS')
-            throw new ConflictException('Tiếp nhận chỉ định trước khi tải ảnh.');
+          const matchedOrder = orders[orderIndex];
+          if (getOrderStatus(data, matchedOrder) !== 'IN_PROGRESS')
+            throw new ConflictException(
+              'Tiếp nhận chỉ định trước khi tải ảnh.',
+            );
 
+          const canonicalRef = getOrderRef(matchedOrder);
           const existingFiles = readFiles(data);
-          const orderFileCount = existingFiles.filter(
-            (file) => file.orderRef === dto.orderRef,
+          const orderFileCount = existingFiles.filter((file) =>
+            matchesOrderRef(matchedOrder, file.orderRef),
           ).length;
           if (orderFileCount + stored.length > MAX_DIAGNOSTIC_IMAGES)
             throw new BadRequestException(
@@ -304,7 +326,7 @@ export class DiagnosticResultsService {
 
           const resultFiles = [
             ...existingFiles,
-            ...stored.map((file) => ({ ...file, orderRef: dto.orderRef })),
+            ...stored.map((file) => ({ ...file, orderRef: canonicalRef })),
           ];
           const updated = await tx.consultation.update({
             where: { id: session.consultation.id },
@@ -361,7 +383,7 @@ export class DiagnosticResultsService {
     dto: DiagnosticOrderActionDto,
     user: CurrentUserDto,
   ) {
-    await this.assertAccess(careSessionId, user);
+    this.assertAccess(user);
     const sessionRecord = await this.prisma.careSession.findUnique({
       where: { id: careSessionId },
       include: { consultation: true },
@@ -383,11 +405,13 @@ export class DiagnosticResultsService {
       throw new BadRequestException(
         'orderRef does not match an ordered service',
       );
-    if (getOrderStatus(data, orders[orderIndex]) !== 'IN_PROGRESS')
+    const matchedOrder = orders[orderIndex];
+    if (getOrderStatus(data, matchedOrder) !== 'IN_PROGRESS')
       throw new ConflictException('Chỉ có thể xóa ảnh của bản nháp.');
     const resultFiles = readFiles(data);
     const targetFile = resultFiles.find(
-      (entry) => entry.id === fileId && entry.orderRef === dto.orderRef,
+      (entry) =>
+        entry.id === fileId && matchesOrderRef(matchedOrder, entry.orderRef),
     );
     if (!targetFile) throw new NotFoundException('Không tìm thấy tệp kết quả.');
     const buffer = await this.files.read(targetFile.id, targetFile.mimeType);
@@ -407,26 +431,21 @@ export class DiagnosticResultsService {
             session.consultation.updatedAt,
             dto.expectedUpdatedAt,
           );
-          const currentData = readLabData(
-            session.consultation.labOrderNotes,
-          );
+          const currentData = readLabData(session.consultation.labOrderNotes);
           const currentOrders = readOrders(currentData);
-          const currentOrderIndex = findOrderIndex(
-            currentOrders,
-            dto.orderRef,
-          );
+          const currentOrderIndex = findOrderIndex(currentOrders, dto.orderRef);
           if (currentOrderIndex < 0)
             throw new BadRequestException(
               'orderRef does not match an ordered service',
             );
-          if (
-            getOrderStatus(currentData, currentOrders[currentOrderIndex]) !==
-            'IN_PROGRESS'
-          )
+          const currentOrder = currentOrders[currentOrderIndex];
+          if (getOrderStatus(currentData, currentOrder) !== 'IN_PROGRESS')
             throw new ConflictException('Chỉ có thể xóa ảnh của bản nháp.');
           const currentFiles = readFiles(currentData);
           const currentFile = currentFiles.find(
-            (entry) => entry.id === fileId && entry.orderRef === dto.orderRef,
+            (entry) =>
+              entry.id === fileId &&
+              matchesOrderRef(currentOrder, entry.orderRef),
           );
           if (!currentFile)
             throw new NotFoundException('Không tìm thấy tệp kết quả.');
@@ -485,7 +504,7 @@ export class DiagnosticResultsService {
     fileId: string,
     user: CurrentUserDto,
   ) {
-    await this.assertAccess(careSessionId, user);
+    this.assertAccess(user);
     const session = await this.prisma.careSession.findUnique({
       where: { id: careSessionId },
       include: { consultation: true },
@@ -494,10 +513,14 @@ export class DiagnosticResultsService {
     if (!session.consultation)
       throw new NotFoundException('Không tìm thấy kết quả CLS.');
     const data = readLabData(session.consultation.labOrderNotes);
-    if (findOrderIndex(readOrders(data), orderRef) < 0)
+    const orders = readOrders(data);
+    const orderIndex = findOrderIndex(orders, orderRef);
+    if (orderIndex < 0)
       throw new NotFoundException('Không tìm thấy chỉ định CLS.');
+    const matchedOrder = orders[orderIndex];
     const file = readFiles(data).find(
-      (entry) => entry.id === fileId && entry.orderRef === orderRef,
+      (entry) =>
+        entry.id === fileId && matchesOrderRef(matchedOrder, entry.orderRef),
     );
     if (!file) throw new NotFoundException('Không tìm thấy tệp kết quả.');
     return {
@@ -511,7 +534,7 @@ export class DiagnosticResultsService {
     dto: RecordLabResultDto,
     user: CurrentUserDto,
   ) {
-    await this.assertAccess(careSessionId, user);
+    this.assertAccess(user);
     const session = await this.prisma.careSession.findUnique({
       where: { id: careSessionId },
       include: { consultation: true },
@@ -529,23 +552,25 @@ export class DiagnosticResultsService {
       throw new BadRequestException(
         'orderRef does not match an ordered service',
       );
-    if (orders[orderIndex].status !== 'IN_PROGRESS')
+    const matchedOrder = orders[orderIndex];
+    if (matchedOrder.status !== 'IN_PROGRESS')
       throw new ConflictException('Tiếp nhận chỉ định trước khi trả kết quả.');
+    const hasImage = readFiles(data).some((file) =>
+      matchesOrderRef(matchedOrder, file.orderRef),
+    );
+    if (!hasImage)
+      throw new BadRequestException('Cần đính kèm ít nhất một ảnh kết quả.');
     return this.examinations.recordLabResult(careSessionId, dto, user);
   }
 
-  private async assertAccess(
-    careSessionId: string,
-    user: CurrentUserDto,
-  ): Promise<void> {
+  private assertAccess(user: CurrentUserDto): void {
+    // shortcut: no LAB_TECH role yet; DOCTOR/RECEPTIONIST/ADMIN share CLS queue until a dedicated CLS role is added.
     if (
       user.role !== UserRole.DOCTOR &&
       user.role !== UserRole.ADMIN &&
       user.role !== UserRole.RECEPTIONIST
     )
       throw new ForbiddenException('Bạn không có quyền xử lý kết quả CLS.');
-    if (user.role !== UserRole.RECEPTIONIST)
-      await this.examinations.get(careSessionId, user);
   }
 
   private assertSessionCanReceive(
@@ -558,10 +583,11 @@ export class DiagnosticResultsService {
       throw new ConflictException('Phiên khám đã khóa.');
     if (
       status !== CareSessionStatus.WAITING_LAB &&
-      status !== CareSessionStatus.IN_CONSULTATION
+      status !== CareSessionStatus.IN_CONSULTATION &&
+      status !== CareSessionStatus.PAUSED
     )
       throw new ConflictException(
-        'Chỉ có thể xử lý kết quả khi phiên khám đang chờ hoặc đang khám.',
+        'Chỉ có thể xử lý kết quả khi phiên khám đang chờ, tạm dừng hoặc đang khám.',
       );
   }
 

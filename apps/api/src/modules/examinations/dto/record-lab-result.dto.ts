@@ -5,34 +5,26 @@ import {
   IsOptional,
   IsString,
   MaxLength,
-  IsArray,
-  ValidateNested,
-  IsBoolean,
 } from 'class-validator';
-import { Type } from 'class-transformer';
-
-export class DiagnosticResultImageDto {
-  @ApiProperty() @IsString() @IsNotEmpty() url!: string;
-  @ApiProperty() @IsString() @IsNotEmpty() publicId!: string;
-  @ApiProperty() @IsString() @IsNotEmpty() name!: string;
-  @ApiProperty() @IsDateString() uploadedAt!: string;
-  @ApiProperty() @IsString() @IsNotEmpty() uploadedBy!: string;
-}
+import { AutoTrim } from '../../../common/decorators/auto-trim.decorator';
 
 export class RecordLabResultDto {
   @ApiProperty({ maxLength: 150 })
+  @AutoTrim()
   @IsString()
   @IsNotEmpty()
   @MaxLength(150)
   orderRef!: string;
 
   @ApiProperty({ maxLength: 10000 })
+  @AutoTrim()
   @IsString()
   @IsNotEmpty()
   @MaxLength(10000)
   result!: string;
 
   @ApiProperty({ maxLength: 255 })
+  @AutoTrim()
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)
@@ -47,16 +39,4 @@ export class RecordLabResultDto {
   @IsNotEmpty()
   @IsDateString()
   expectedUpdatedAt!: string;
-
-  @ApiPropertyOptional({ type: [DiagnosticResultImageDto] })
-  @IsOptional()
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => DiagnosticResultImageDto)
-  images?: DiagnosticResultImageDto[];
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsBoolean()
-  completeOrder?: boolean;
 }

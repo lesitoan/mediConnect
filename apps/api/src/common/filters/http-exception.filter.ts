@@ -47,6 +47,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
       } else if (exception.code === 'P2025') {
         status = HttpStatus.NOT_FOUND;
         message = 'Resource not found';
+      } else if (exception.code === 'P2034') {
+        status = HttpStatus.CONFLICT;
+        message = 'Resource was updated concurrently. Please retry.';
       } else if (exception.code === 'P1017') {
         status = HttpStatus.SERVICE_UNAVAILABLE;
         message = 'Database is unavailable';
