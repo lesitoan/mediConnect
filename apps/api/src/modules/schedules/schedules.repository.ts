@@ -256,14 +256,16 @@ export class SchedulesRepository {
 
   findOverlappingWorkSchedules(
     staffUserId: string,
-    startsAt: Date,
-    endsAt: Date,
+    dayOfWeek: number,
+    effectiveFrom: Date,
+    effectiveTo: Date | null,
   ) {
     return this.prisma.staffWorkSchedule.findMany({
       where: {
         staffUserId,
-        startsAt: { lt: endsAt },
-        endsAt: { gt: startsAt },
+        dayOfWeek,
+        ...(effectiveTo ? { effectiveFrom: { lte: effectiveTo } } : {}),
+        OR: [{ effectiveTo: null }, { effectiveTo: { gte: effectiveFrom } }],
         status: {
           in: [
             StaffWorkScheduleStatus.DRAFT,

@@ -138,47 +138,43 @@ export class AdminUsersService {
   }
 
   async export(filter: ExportUsersDto, actor: CurrentUserDto): Promise<Buffer> {
-    const items = await this.users.withLockedAccount(actor.id, async (tx) => {
+    await this.users.withLockedAccount(actor.id, async (tx) => {
       await this.users.assertAdminPermissions(tx, actor.id, [
         PermissionEnum.USERS_READ,
       ]);
-      const items = await tx.user.findMany({
-        where: this.where(filter),
-        select: USER_SELECT,
-        take: 10001,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      });
-      if (!items.length)
-        throw new UnprocessableEntityException(
-          'Không có tài khoản phù hợp để xuất.',
-        );
-      if (items.length > 10000)
-        throw new UnprocessableEntityException(
-          'Chỉ có thể xuất tối đa 10.000 tài khoản. Vui lòng thu hẹp bộ lọc.',
-        );
-      await this.audit.record(
-        {
-          actor: {
-            type: 'USER',
-            id: actor.id,
-            name: actor.name,
-            role: RoleEnum.ADMIN,
-          },
-          actionCode: 'EXPORT_USERS',
-          module: 'USERS',
-          targetType: 'USER',
-          result: AuditLogResult.SUCCESS,
-          after: {
-            count: items.length,
-            ...(filter.role ? { role: filter.role } : {}),
-            ...(filter.status ? { status: filter.status } : {}),
-            ...(filter.specialtyId ? { specialtyId: filter.specialtyId } : {}),
-            ...(filter.search ? { search: filter.search } : {}),
-          },
-        },
-        tx,
+    });
+    const items = await this.prisma.user.findMany({
+      where: this.where(filter),
+      select: USER_SELECT,
+      take: 10001,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    if (!items.length)
+      throw new UnprocessableEntityException(
+        'Không có tài khoản phù hợp để xuất.',
       );
-      return items;
+    if (items.length > 10000)
+      throw new UnprocessableEntityException(
+        'Chỉ có thể xuất tối đa 10.000 tài khoản. Vui lòng thu hẹp bộ lọc.',
+      );
+    await this.audit.record({
+      actor: {
+        type: 'USER',
+        id: actor.id,
+        name: actor.name,
+        role: RoleEnum.ADMIN,
+      },
+      actionCode: 'EXPORT_USERS',
+      module: 'USERS',
+      targetType: 'USER',
+      result: AuditLogResult.SUCCESS,
+      after: {
+        count: items.length,
+        ...(filter.role ? { role: filter.role } : {}),
+        ...(filter.status ? { status: filter.status } : {}),
+        ...(filter.specialtyId ? { specialtyId: filter.specialtyId } : {}),
+        ...(filter.search ? { search: filter.search } : {}),
+      },
     });
     const rows = [
       [
