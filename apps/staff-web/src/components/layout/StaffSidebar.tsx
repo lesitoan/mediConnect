@@ -4,14 +4,12 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  LayoutDashboard,
   Users,
   Stethoscope,
   UserCheck,
   CalendarCheck,
   AlertTriangle,
   History,
-  Settings,
   ShieldCheck,
   X,
   ChevronDown,
@@ -52,11 +50,6 @@ export interface NavItem {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  {
-    label: "Tổng quan",
-    href: "/overview",
-    icon: LayoutDashboard,
-  },
   {
     label: "Tiếp nhận bệnh nhân",
     href: "/reception",
@@ -140,11 +133,6 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Nhật ký hệ thống",
     href: "/audit-logs",
     icon: History,
-  },
-  {
-    label: "Cài đặt hệ thống",
-    href: "/settings",
-    icon: Settings,
   },
 ];
 

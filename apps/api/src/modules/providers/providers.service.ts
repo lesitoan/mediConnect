@@ -202,6 +202,7 @@ export class ProvidersService {
       await this.users.assertAdminPermissions(tx, actor.id, [
         PermissionEnum.DOCTORS_WRITE,
         PermissionEnum.USERS_WRITE,
+        PermissionEnum.USERS_ASSIGN_ROLE,
       ]);
       const doctor = await this.createWithAccount(tx, input);
       await this.auditLogs.record(

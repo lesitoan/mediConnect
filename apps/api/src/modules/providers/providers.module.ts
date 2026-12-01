@@ -7,7 +7,6 @@ import { PublicDoctorsController } from './controllers/public-doctors.controller
 import { ProvidersService } from './providers.service';
 import { UsersModule } from '../users/users.module';
 import { SpecialtiesModule } from '../specialties/specialties.module';
-import { PublicProvidersController } from './public-providers.controller';
 import { AdminDoctorAvatarsController } from './controllers/admin-doctor-avatars.controller';
 import { DoctorAvatarsService } from './doctor-avatars.service';
 import { DoctorDetailsService } from './doctor-details.service';
@@ -23,7 +22,6 @@ import { DoctorDetailsService } from './doctor-details.service';
   controllers: [
     AdminDoctorsController,
     AdminDoctorAvatarsController,
-    PublicProvidersController,
     PublicDoctorsController,
   ],
   providers: [ProvidersService, DoctorAvatarsService, DoctorDetailsService],

@@ -128,12 +128,7 @@ export class DiagnosticResultsController {
     @CurrentUser() user: CurrentUserDto,
   ) {
     return new HttpResponseBodySuccessDto(
-      await this.diagnosticResults.removeFile(
-        careSessionId,
-        fileId,
-        dto,
-        user,
-      ),
+      await this.diagnosticResults.removeFile(careSessionId, fileId, dto, user),
     );
   }
 

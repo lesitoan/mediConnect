@@ -198,6 +198,20 @@ export async function getDiagnosticResultImage(
     );
     return response.data;
   } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.data instanceof Blob) {
+      try {
+        const parsed = JSON.parse(await error.response.data.text()) as {
+          message?: string | string[];
+        };
+        const message = Array.isArray(parsed.message)
+          ? parsed.message.join(", ")
+          : parsed.message;
+        if (message) throw new Error(message);
+      } catch (parseError) {
+        if (parseError instanceof Error && parseError.name !== "SyntaxError")
+          throw parseError;
+      }
+    }
     throw toError(error);
   }
 }

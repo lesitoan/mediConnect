@@ -469,29 +469,44 @@ export class ExaminationsService {
   }
 
   async listDiagnosticQueue(date: string | undefined, user: CurrentUserDto) {
+    if (
+      user.role !== UserRole.ADMIN &&
+      user.role !== UserRole.DOCTOR &&
+      user.role !== UserRole.RECEPTIONIST
+    )
+      throw new ForbiddenException('Bạn không có quyền xem hàng chờ CLS.');
     const queueDate = clinicDate(date);
     const sessions = await this.prisma.careSession.findMany({
-      where: {
-        queueDate,
-        status: {
-          in: [
-            CareSessionStatus.IN_CONSULTATION,
-            CareSessionStatus.WAITING_LAB,
-            CareSessionStatus.PAUSED,
-            CareSessionStatus.WAITING_PAYMENT,
-            CareSessionStatus.COMPLETED,
-          ],
-        },
-        appointmentSlot: {
-          doctorSchedule: {
-            doctor:
-              user.role === UserRole.ADMIN ||
-              user.role === UserRole.RECEPTIONIST
-                ? undefined
-                : { userId: user.id },
+      where: date
+        ? {
+            queueDate,
+            status: {
+              in: [
+                CareSessionStatus.IN_CONSULTATION,
+                CareSessionStatus.WAITING_LAB,
+                CareSessionStatus.PAUSED,
+                CareSessionStatus.WAITING_PAYMENT,
+                CareSessionStatus.COMPLETED,
+              ],
+            },
+          }
+        : {
+            OR: [
+              {
+                queueDate,
+                status: {
+                  in: [
+                    CareSessionStatus.IN_CONSULTATION,
+                    CareSessionStatus.WAITING_LAB,
+                    CareSessionStatus.PAUSED,
+                    CareSessionStatus.WAITING_PAYMENT,
+                    CareSessionStatus.COMPLETED,
+                  ],
+                },
+              },
+              { status: CareSessionStatus.WAITING_LAB },
+            ],
           },
-        },
-      },
       orderBy: [{ queuePosition: 'asc' }, { createdAt: 'asc' }],
       include: this.include(),
     });
@@ -535,11 +550,32 @@ export class ExaminationsService {
               where: { id: careSessionId },
               select: {
                 status: true,
+                queueDate: true,
+                appointmentSlot: {
+                  select: { doctorSchedule: { select: { doctorId: true } } },
+                },
                 consultation: { select: { lockedAt: true, updatedAt: true } },
               },
             });
             if (!current)
               throw new NotFoundException('Không tìm thấy lượt khám.');
+            const activeOther = await tx.careSession.findFirst({
+              where: {
+                queueDate: current.queueDate,
+                status: CareSessionStatus.IN_CONSULTATION,
+                appointmentSlot: {
+                  doctorSchedule: {
+                    doctorId: current.appointmentSlot.doctorSchedule.doctorId,
+                  },
+                },
+                id: { not: careSessionId },
+              },
+              select: { id: true },
+            });
+            if (activeOther)
+              throw new ConflictException(
+                'Bác sĩ đang có một phiên khám khác.',
+              );
             if (!current.consultation)
               throw new ConflictException('Consultation is missing');
             if (current.consultation.lockedAt)
@@ -1191,11 +1227,11 @@ export class ExaminationsService {
     dto: RecordLabResultDto,
     user: CurrentUserDto,
   ) {
-    if (user.role === UserRole.DOCTOR)
-      await this.assertDoctorWrite(careSessionId, user);
-    else if (user.role === UserRole.ADMIN)
-      await this.queues.assertCanAccessSession(careSessionId, user);
-    else if (user.role !== UserRole.RECEPTIONIST)
+    if (
+      user.role !== UserRole.DOCTOR &&
+      user.role !== UserRole.ADMIN &&
+      user.role !== UserRole.RECEPTIONIST
+    )
       throw new ForbiddenException('You cannot record diagnostic results');
     if (!dto.expectedUpdatedAt)
       throw new BadRequestException(['expectedUpdatedAt should not be empty']);
@@ -1211,10 +1247,11 @@ export class ExaminationsService {
             throw new ConflictException('Consultation is locked');
           if (
             session.status !== CareSessionStatus.WAITING_LAB &&
-            session.status !== CareSessionStatus.IN_CONSULTATION
+            session.status !== CareSessionStatus.IN_CONSULTATION &&
+            session.status !== CareSessionStatus.PAUSED
           )
             throw new ConflictException(
-              'Lab results can only be recorded while examining or waiting for lab',
+              'Lab results can only be recorded while examining, paused, or waiting for lab',
             );
           if (!session.consultation)
             throw new ConflictException('Lab order is missing');
@@ -1239,6 +1276,18 @@ export class ExaminationsService {
             throw new ConflictException(
               'Consultation was updated. Reload before saving.',
             );
+          const canonicalRef =
+            typeof order.orderRef === 'string' && order.orderRef
+              ? order.orderRef
+              : typeof order.service === 'string'
+                ? order.service
+                : dto.orderRef;
+          const matchesThisOrder = (ref: unknown) =>
+            typeof ref === 'string' &&
+            Boolean(ref) &&
+            (ref === canonicalRef ||
+              ref === order.service ||
+              ref === dto.orderRef);
           const returnedAt = dto.returnedAt ?? new Date().toISOString();
           const previousResults = readUnknownArray(current.results).filter(
             isRecord,
@@ -1247,7 +1296,7 @@ export class ExaminationsService {
             .filter(
               (file): file is Record<string, unknown> =>
                 isRecord(file) &&
-                file.orderRef === dto.orderRef &&
+                matchesThisOrder(file.orderRef) &&
                 typeof file.id === 'string' &&
                 typeof file.name === 'string' &&
                 typeof file.mimeType === 'string' &&
@@ -1262,7 +1311,7 @@ export class ExaminationsService {
               uploadedAt: file.uploadedAt,
             }));
           const nextResult = {
-            orderRef: dto.orderRef,
+            orderRef: canonicalRef,
             result: dto.result,
             source: dto.source,
             returnedAt,
@@ -1270,8 +1319,8 @@ export class ExaminationsService {
             recordedByName: user.name,
             images,
           };
-          const existingResult = previousResults.findIndex(
-            (entry) => entry.orderRef === dto.orderRef,
+          const existingResult = previousResults.findIndex((entry) =>
+            matchesThisOrder(entry.orderRef),
           );
           const results =
             existingResult < 0
@@ -1605,7 +1654,15 @@ export class ExaminationsService {
     const labOrderItems = lab.orders.map((order) => {
       const service =
         typeof order.service === 'string' ? order.service : '';
-      const result = labResults.find((entry) => entry.orderRef === service);
+      const orderRef =
+        typeof order.orderRef === 'string' && order.orderRef
+          ? order.orderRef
+          : service;
+      const matchesRef = (ref: unknown) =>
+        typeof ref === 'string' &&
+        Boolean(ref) &&
+        (ref === orderRef || ref === service);
+      const result = labResults.find((entry) => matchesRef(entry.orderRef));
       const status =
         result || order.status === 'COMPLETED'
           ? 'COMPLETED'
@@ -1613,16 +1670,16 @@ export class ExaminationsService {
             ? 'IN_PROGRESS'
             : 'WAITING';
       return {
-        orderRef: service,
+        orderRef,
         service,
         purpose: typeof order.purpose === 'string' ? order.purpose : '',
         instructions:
           typeof order.instructions === 'string' ? order.instructions : '',
         status,
         orderedAt:
-          typeof order.orderedAt === 'string'
+          typeof order.orderedAt === 'string' && order.orderedAt
             ? order.orderedAt
-            : typeof labData.orderedAt === 'string'
+            : typeof labData.orderedAt === 'string' && labData.orderedAt
               ? labData.orderedAt
               : session.createdAt.toISOString(),
         receivedAt:
@@ -1634,9 +1691,9 @@ export class ExaminationsService {
         source:
           typeof result?.source === 'string' ? result.source : '',
         returnedAt:
-          typeof result?.returnedAt === 'string'
+          typeof result?.returnedAt === 'string' && result.returnedAt
             ? result.returnedAt
-            : typeof order.completedAt === 'string'
+            : typeof order.completedAt === 'string' && order.completedAt
               ? order.completedAt
               : undefined,
         recordedBy:
@@ -1648,14 +1705,14 @@ export class ExaminationsService {
             ? result.recordedByName
             : undefined,
         images: resultFiles
-          .filter((file) => file.orderRef === service)
+          .filter((file) => matchesRef(file.orderRef))
           .map((file) => ({
             id: file.id,
             name: file.name,
             mimeType: file.mimeType,
             size: file.size,
             uploadedAt: file.uploadedAt,
-            orderRef: file.orderRef,
+            orderRef,
           })),
       };
     });
@@ -1806,15 +1863,37 @@ export class ExaminationsService {
     const notes =
       dto.labNotes ??
       (typeof previous.notes === 'string' ? previous.notes : '');
+    const previousOrders = readUnknownArray(previous.orders).filter(isRecord);
+    if (orders !== null) {
+      const nextServices = new Set(orders.map((order) => order.service));
+      const lockedRemoved = previousOrders.find((entry) => {
+        const service = typeof entry.service === 'string' ? entry.service : '';
+        if (!service || nextServices.has(service)) return false;
+        return (
+          entry.status === 'IN_PROGRESS' ||
+          entry.status === 'COMPLETED' ||
+          readUnknownArray(previous.results)
+            .filter(isRecord)
+            .some(
+              (res) =>
+                res.orderRef === entry.orderRef || res.orderRef === service,
+            )
+        );
+      });
+      if (lockedRemoved)
+        throw new ConflictException(
+          'Không thể xóa chỉ định đã được tiếp nhận hoặc đã có kết quả.',
+        );
+    }
     return JSON.stringify({
       ...previous,
       ...(orders === null
         ? {}
         : {
             orders: orders.map((order) => {
-              const existingOrder = readUnknownArray(previous.orders)
-                .filter(isRecord)
-                .find((entry) => entry.service === order.service);
+              const existingOrder = previousOrders.find(
+                (entry) => entry.service === order.service,
+              );
               const hasResult = readUnknownArray(previous.results)
                 .filter(isRecord)
                 .some((entry) => entry.orderRef === order.service);

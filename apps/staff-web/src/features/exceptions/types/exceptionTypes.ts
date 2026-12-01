@@ -5,4 +5,4 @@ export interface ExceptionGroup { id: string; leaveRequestId: string; title: str
 export interface ReplacementDoctor { id: string; name: string; specialtyId: string; specialtyName: string; room: string; isAvailable: boolean; }
 export interface ReplacementDoctorOption extends ReplacementDoctor { unavailableReason: string; }
 export interface ExceptionFilterValues { search: string; status: ExceptionStatus | "ALL"; urgency: ExceptionUrgency | "ALL"; page: number; pageSize: number; }
-export interface ExceptionSelection { groupId: string; appointmentId: string; }
+export interface ExceptionSelection { groupId: string; exceptionId: string; }

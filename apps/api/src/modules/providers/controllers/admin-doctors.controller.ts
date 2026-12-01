@@ -45,7 +45,7 @@ export class AdminDoctorsController {
 
   @Auth({
     roles: [RoleEnum.ADMIN],
-    permissions: [PermissionEnum.SPECIALTIES_READ],
+    permissions: [PermissionEnum.DOCTORS_READ],
   })
   @Get('specialties')
   async specialties() {
@@ -70,7 +70,11 @@ export class AdminDoctorsController {
 
   @Auth({
     roles: [RoleEnum.ADMIN],
-    permissions: [PermissionEnum.DOCTORS_WRITE, PermissionEnum.USERS_WRITE],
+    permissions: [
+      PermissionEnum.DOCTORS_WRITE,
+      PermissionEnum.USERS_WRITE,
+      PermissionEnum.USERS_ASSIGN_ROLE,
+    ],
   })
   @Post()
   async create(
