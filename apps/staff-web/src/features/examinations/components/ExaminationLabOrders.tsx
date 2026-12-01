@@ -44,7 +44,7 @@ export function ExaminationLabOrders({ item, onSave, onBack }: Props) {
   );
   const services = LAB_CATALOG.filter(
     (service) =>
-      (category === "LAB" || service.category === category) &&
+      service.category === category &&
       `${service.name} ${service.code}`
         .toLocaleLowerCase("vi")
         .includes(search.toLocaleLowerCase("vi")),

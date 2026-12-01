@@ -31,9 +31,12 @@ export function getCompletionError(order: DiagnosticOrder): string | null {
   return null;
 }
 export function formatDiagnosticTime(value: string) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
   return new Intl.DateTimeFormat("vi-VN", {
     dateStyle: "short",
     timeStyle: "short",
     timeZone: "Asia/Ho_Chi_Minh",
-  }).format(new Date(value));
+  }).format(date);
 }
