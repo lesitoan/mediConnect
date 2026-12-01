@@ -13,6 +13,7 @@ import {
 import { Pagination } from "@/components/shared/Pagination";
 import { useModal } from "@/hooks/useModal";
 import { useTableFilters } from "@/hooks/useTableFilters";
+import { useGetAuthUserQuery } from "@/features/auth/services/authApi";
 import { useGetDoctorsQuery } from "../services/doctorsApi";
 import {
   useGetSpecialtiesQuery,
@@ -38,13 +39,17 @@ import { DoctorDetailsDrawer } from "./DoctorDetailsDrawer";
 import { DeactivateDoctorModal } from "./DeactivateDoctorModal";
 
 export function DoctorManagementView() {
+  const { data: actor } = useGetAuthUserQuery();
+  const permissions = actor?.permissions ?? [];
+  const canReadDoctors = permissions.includes("DOCTORS_READ");
+  const canReadSpecialties = permissions.includes("SPECIALTIES_READ");
   const { filters, setFilter, setFilters } =
     useTableFilters<DoctorFilterValues>(DEFAULT_DOCTOR_FILTERS);
   const { tab, page, limit, specialtyId, search } = getCatalogQuery(filters);
   const doctors = useGetDoctorsQuery(
     { page, limit, search, specialtyId: specialtyId || undefined },
     {
-      skip: tab !== "DOCTORS",
+      skip: tab !== "DOCTORS" || !canReadDoctors,
       refetchOnMountOrArgChange: true,
       pollingInterval: 60000,
       skipPollingIfUnfocused: true,
@@ -52,11 +57,19 @@ export function DoctorManagementView() {
   );
   const specialties = useGetSpecialtiesQuery(
     { page, limit, search },
-    { skip: tab !== "SPECIALTIES" },
+    { skip: tab !== "SPECIALTIES" || !canReadSpecialties },
   );
-  const options = useGetSpecialtyOptionsQuery();
-  const doctorTotals = useGetDoctorsQuery({ page: 1, limit: 1 });
-  const specialtyTotals = useGetSpecialtiesQuery({ page: 1, limit: 1 });
+  const options = useGetSpecialtyOptionsQuery(undefined, {
+    skip: !canReadDoctors,
+  });
+  const doctorTotals = useGetDoctorsQuery(
+    { page: 1, limit: 1 },
+    { skip: !canReadDoctors },
+  );
+  const specialtyTotals = useGetSpecialtiesQuery(
+    { page: 1, limit: 1 },
+    { skip: !canReadSpecialties },
+  );
   const doctorForm = useModal<Doctor>();
   const specialtyForm = useModal<SpecialtyRecord>();
   const details = useModal<string>();

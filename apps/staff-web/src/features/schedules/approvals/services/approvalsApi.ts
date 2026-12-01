@@ -72,7 +72,8 @@ function mapLeaveRequest(request: LeaveRequestResponse): ApprovalRequestDetails 
     ? `${formatClinicTime(request.startsAt)}–${formatClinicTime(request.endsAt)}`
     : "Cả ngày";
   const type =
-    request.requestType === "URGENT_ABSENCE"
+    request.requestType === "URGENT_ABSENCE" ||
+    request.requestType === "ABSENT"
       ? "EMERGENCY_LEAVE"
       : "PLANNED_LEAVE";
   const typeName =
@@ -107,7 +108,9 @@ function mapLeaveRequest(request: LeaveRequestResponse): ApprovalRequestDetails 
 }
 
 export const approvalsApi = baseApi
-  .enhanceEndpoints({ addTagTypes: ["SCHEDULE_APPROVALS", "SCHEDULES"] })
+  .enhanceEndpoints({
+    addTagTypes: ["SCHEDULE_APPROVALS", "SCHEDULES", "APPOINTMENT_EXCEPTIONS"],
+  })
   .injectEndpoints({
     endpoints: (build) => ({
       getApprovalRequests: build.query<ApprovalRequest[], void>({
@@ -147,7 +150,7 @@ export const approvalsApi = baseApi
             dateFrom: date,
             dateTo: date,
             page: 1,
-            limit: 100,
+            limit: 50,
           },
         }),
         transformResponse: (
@@ -202,7 +205,7 @@ export const approvalsApi = baseApi
                 { type: "SCHEDULES", id: "LIST" },
               ],
       }),
-      proposeException: build.mutation<
+      proposeApprovalException: build.mutation<
         { message: string },
         {
           exceptionId: string;
@@ -223,7 +226,11 @@ export const approvalsApi = baseApi
         invalidatesTags: (_result, error) =>
           error
             ? []
-            : ["SCHEDULE_APPROVALS", { type: "SCHEDULES", id: "LIST" }],
+            : [
+                "SCHEDULE_APPROVALS",
+                { type: "SCHEDULES", id: "LIST" },
+                { type: "APPOINTMENT_EXCEPTIONS", id: "LIST" },
+              ],
       }),
     }),
   });
@@ -235,5 +242,5 @@ export const {
   useGetReplacementSlotsQuery,
   useApproveScheduleRequestMutation,
   useRejectScheduleRequestMutation,
-  useProposeExceptionMutation,
+  useProposeApprovalExceptionMutation,
 } = approvalsApi;

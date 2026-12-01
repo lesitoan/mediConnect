@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import toast from "react-hot-toast";
 import {
   Drawer,
@@ -54,9 +54,6 @@ export function DiagnosticResultEditor({
   const [isConfirming, setIsConfirming] = useState(false);
   const [error, setError] = useState("");
   const [conclusion, setConclusion] = useState(order.conclusion);
-  useEffect(() => {
-    setConclusion(order.conclusion);
-  }, [order.id, order.conclusion]);
   const isReadOnly = order.status !== "IN_PROGRESS";
   const completionError = getCompletionError({ ...order, conclusion });
   const persistDraft = async () => {
@@ -81,11 +78,16 @@ export function DiagnosticResultEditor({
   };
   const closeEditor = async () => {
     if (isSaving) return;
+    if (error) {
+      onClose();
+      return;
+    }
     setIsSaving(true);
     try {
       await persistDraft();
       onClose();
     } catch {
+      void onRefresh();
       return;
     } finally {
       setIsSaving(false);

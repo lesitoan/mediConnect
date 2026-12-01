@@ -1,4 +1,10 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  StaffType,
+  StaffWorkScheduleStatus,
+  UserStatus,
+} from '../../generated/prisma/enums';
+import type { CurrentUserDto } from '../users/dto/responses/current-user.dto';
 import type { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { SchedulesRepository } from './schedules.repository';
 import { SchedulesService } from './schedules.service';
@@ -159,5 +165,103 @@ describe('Work schedule matrix', () => {
     );
     expect(repository.findActiveClinicStaff).not.toHaveBeenCalled();
     expect(repository.findBookedAppointmentSlots).not.toHaveBeenCalled();
+  });
+});
+
+describe('Work schedule recurring overlap', () => {
+  const admin = {
+    id: 'admin-1',
+    name: 'Admin',
+    role: 'ADMIN',
+  } as CurrentUserDto;
+  const activeDoctor = {
+    id: 'user-doc-1',
+    status: UserStatus.ACTIVE,
+    deletedAt: null,
+    role: { name: StaffType.DOCTOR },
+  };
+
+  function makeService(
+    existingCandidates: Array<{ startsAt: Date; endsAt: Date }>,
+  ) {
+    const repository = {
+      findStaffUser: jest.fn().mockResolvedValue(activeDoctor),
+      findOverlappingWorkSchedules: jest
+        .fn()
+        .mockResolvedValue(existingCandidates),
+      createWorkSchedule: jest.fn().mockResolvedValue({ id: 'ws-new' }),
+      findWorkSchedule: jest.fn().mockResolvedValue({
+        id: 'ws-new',
+        staffUserId: activeDoctor.id,
+        staffType: StaffType.DOCTOR,
+        status: StaffWorkScheduleStatus.PUBLISHED,
+        dayOfWeek: 2,
+        startsAt: new Date('2026-06-01T08:00:00+07:00'),
+        endsAt: new Date('2026-06-01T12:00:00+07:00'),
+        effectiveFrom: new Date('2026-06-01T00:00:00+07:00'),
+        effectiveTo: null,
+        slotDurationMinutes: null,
+        staffUser: { doctor: null },
+      }),
+      transaction: jest.fn((fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          staffWorkSchedule: {
+            update: jest.fn().mockResolvedValue({ id: 'ws-new' }),
+          },
+        }),
+      ),
+    };
+    const service = new SchedulesService(
+      repository as unknown as SchedulesRepository,
+      { record: jest.fn() } as unknown as AuditLogsService,
+    );
+    return { service, repository };
+  }
+
+  it('allows Tuesday 08-12 when Monday 08-12 shares effectiveFrom', async () => {
+    const { service, repository } = makeService([]);
+    await service.createWorkSchedule(
+      {
+        staffUserId: activeDoctor.id,
+        staffType: StaffType.DOCTOR,
+        dayOfWeek: 2,
+        startsAt: '2026-06-01T08:00:00+07:00',
+        endsAt: '2026-06-01T12:00:00+07:00',
+        effectiveFrom: '2026-06-01',
+        slotDurationMinutes: 30,
+      },
+      admin,
+    );
+    expect(repository.findOverlappingWorkSchedules).toHaveBeenCalledWith(
+      activeDoctor.id,
+      2,
+      new Date('2026-06-01T00:00:00+07:00'),
+      null,
+    );
+    expect(repository.createWorkSchedule).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a second Monday 08-12 rule with overlapping time-of-day', async () => {
+    const { service, repository } = makeService([
+      {
+        startsAt: new Date('2026-06-01T08:00:00+07:00'),
+        endsAt: new Date('2026-06-01T12:00:00+07:00'),
+      },
+    ]);
+    await expect(
+      service.createWorkSchedule(
+        {
+          staffUserId: activeDoctor.id,
+          staffType: StaffType.DOCTOR,
+          dayOfWeek: 1,
+          startsAt: '2026-06-08T08:00:00+07:00',
+          endsAt: '2026-06-08T12:00:00+07:00',
+          effectiveFrom: '2026-06-08',
+          slotDurationMinutes: 30,
+        },
+        admin,
+      ),
+    ).rejects.toThrow(ConflictException);
+    expect(repository.createWorkSchedule).not.toHaveBeenCalled();
   });
 });

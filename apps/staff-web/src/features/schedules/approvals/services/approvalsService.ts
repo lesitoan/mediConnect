@@ -11,8 +11,11 @@ export function filterApprovalRequests(
 
   return requests.filter((request) => {
     if (filters.type !== "ALL" && request.type !== filters.type) return false;
-    if (filters.status !== "ALL" && request.status !== filters.status)
+    if (filters.status === "URGENT") {
+      if (!request.isUrgent || request.status !== "PENDING") return false;
+    } else if (filters.status !== "ALL" && request.status !== filters.status) {
       return false;
+    }
 
     return (
       !query ||

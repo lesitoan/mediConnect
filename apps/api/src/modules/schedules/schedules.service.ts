@@ -121,8 +121,35 @@ export class SchedulesService {
     return new Date(`${this.clinicDateString(date)}T${time}:00+07:00`);
   }
 
-  private async ensureDefaultDoctorSlots(from: Date, until: Date) {
-    const doctors = await this.repository.findActiveDoctors();
+  private clinicTimeString(value: Date) {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).formatToParts(value);
+    const hour = parts.find((part) => part.type === 'hour')?.value ?? '00';
+    const minute = parts.find((part) => part.type === 'minute')?.value ?? '00';
+    const second = parts.find((part) => part.type === 'second')?.value ?? '00';
+    return `${hour}:${minute}:${second}`;
+  }
+
+  private parseEffectiveDate(value: string, field: string): Date {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value.trim()))
+      return clinicDateStart(value.trim());
+    return this.parseDate(value, field);
+  }
+
+  private async ensureDefaultDoctorSlots(
+    from: Date,
+    until: Date,
+    doctorId?: string,
+  ) {
+    const allDoctors = await this.repository.findActiveDoctors();
+    const doctors = doctorId
+      ? allDoctors.filter((doctor) => doctor.id === doctorId)
+      : allDoctors;
     const now = getCurrentTime();
     for (const doctor of doctors) {
       for (
@@ -232,9 +259,12 @@ export class SchedulesService {
     this.assertWeekday(input.dayOfWeek);
     const startsAt = this.parseDate(input.startsAt, 'startsAt');
     const endsAt = this.parseDate(input.endsAt, 'endsAt');
-    const effectiveFrom = this.parseDate(input.effectiveFrom, 'effectiveFrom');
+    const effectiveFrom = this.parseEffectiveDate(
+      input.effectiveFrom,
+      'effectiveFrom',
+    );
     const effectiveTo = input.effectiveTo
-      ? this.parseDate(input.effectiveTo, 'effectiveTo')
+      ? this.parseEffectiveDate(input.effectiveTo, 'effectiveTo')
       : null;
     if (endsAt <= startsAt)
       throw new BadRequestException('Invalid schedule range');
@@ -255,10 +285,18 @@ export class SchedulesService {
     if (staff.role?.name !== input.staffType)
       throw new BadRequestException('Staff type does not match account role');
 
-    const overlap = await this.repository.findOverlappingWorkSchedules(
+    const candidates = await this.repository.findOverlappingWorkSchedules(
       input.staffUserId,
-      startsAt,
-      endsAt,
+      input.dayOfWeek,
+      effectiveFrom,
+      effectiveTo,
+    );
+    const newStart = this.clinicTimeString(startsAt);
+    const newEnd = this.clinicTimeString(endsAt);
+    const overlap = candidates.filter(
+      (existing) =>
+        this.clinicTimeString(existing.startsAt) < newEnd &&
+        this.clinicTimeString(existing.endsAt) > newStart,
     );
     if (overlap.length)
       throw new ConflictException(
@@ -335,26 +373,10 @@ export class SchedulesService {
       ...(staffUserId
         ? { staffUserId }
         : { staffUserId: { in: users.map((item) => item.id) } }),
-      status: staffUserId
-        ? {
-            in: [
-              StaffWorkScheduleStatus.DRAFT,
-              StaffWorkScheduleStatus.PUBLISHED,
-            ],
-          }
-        : StaffWorkScheduleStatus.PUBLISHED,
+      status: StaffWorkScheduleStatus.PUBLISHED,
       effectiveFrom: { lte: lastDate },
       OR: [{ effectiveTo: null }, { effectiveTo: { gte: startDate } }],
     });
-    if (
-      staffUserId &&
-      schedules.some((schedule) => schedule.staffType === StaffType.DOCTOR)
-    ) {
-      for (const schedule of schedules) {
-        if (schedule.staffType === StaffType.DOCTOR)
-          await this.publishWorkSchedule(schedule.id);
-      }
-    }
     const bookedSlots = await this.repository.findBookedAppointmentSlots(
       users.flatMap((item) => (item.doctor ? [item.doctor.id] : [])),
       startDate,
@@ -507,26 +529,30 @@ export class SchedulesService {
     const doctorId = schedule.staffUser.doctor!.id;
     const slotDurationMinutes = schedule.slotDurationMinutes;
     if (!slotDurationMinutes) return;
-    const startDate = this.startOfDay(
-      schedule.effectiveFrom > getCurrentTime()
-        ? schedule.effectiveFrom
-        : getCurrentTime(),
+    const startDate = clinicDateStart(
+      this.clinicDateString(
+        schedule.effectiveFrom > getCurrentTime()
+          ? schedule.effectiveFrom
+          : getCurrentTime(),
+      ),
     );
     const configuredEnd = schedule.effectiveTo
-      ? this.startOfDay(schedule.effectiveTo)
-      : this.addDays(startDate, 90);
+      ? clinicDateStart(this.clinicDateString(schedule.effectiveTo))
+      : new Date(startDate.getTime() + 90 * 86400000);
     const endDate = configuredEnd < startDate ? startDate : configuredEnd;
+    const shiftStartTime = this.clinicTimeString(schedule.startsAt);
+    const shiftEndTime = this.clinicTimeString(schedule.endsAt);
 
     for (
-      const date = new Date(startDate);
+      let date = new Date(startDate);
       date <= endDate;
-      date.setDate(date.getDate() + 1)
+      date = new Date(date.getTime() + 86400000)
     ) {
-      const dayOfWeek = date.getDay() === 0 ? 7 : date.getDay();
-      if (dayOfWeek !== schedule.dayOfWeek) continue;
+      const dateStr = this.clinicDateString(date);
+      if (this.clinicDayOfWeek(dateStr) !== schedule.dayOfWeek) continue;
 
-      const startsAt = this.withTime(date, schedule.startsAt);
-      const endsAt = this.withTime(date, schedule.endsAt);
+      const startsAt = new Date(`${dateStr}T${shiftStartTime}+07:00`);
+      const endsAt = new Date(`${dateStr}T${shiftEndTime}+07:00`);
       if (endsAt <= getCurrentTime()) continue;
 
       const existing = await this.repository.findDoctorSchedule(
@@ -575,29 +601,6 @@ export class SchedulesService {
       }
       await this.repository.createAppointmentSlots(client, slots);
     }
-  }
-
-  private startOfDay(value: Date) {
-    const date = new Date(value);
-    date.setHours(0, 0, 0, 0);
-    return date;
-  }
-
-  private addDays(value: Date, days: number) {
-    const date = new Date(value);
-    date.setDate(date.getDate() + days);
-    return date;
-  }
-
-  private withTime(date: Date, time: Date) {
-    const result = new Date(date);
-    result.setHours(
-      time.getHours(),
-      time.getMinutes(),
-      time.getSeconds(),
-      time.getMilliseconds(),
-    );
-    return result;
   }
 
   async cancelWorkSchedule(id: string) {
@@ -1019,9 +1022,8 @@ export class SchedulesService {
         : LeaveRequestStatus.APPROVED;
       await this.repository.updateLeaveRequest(client, id, {
         status: nextStatus,
-        ...(affected.length
-          ? {}
-          : { reviewedBy: admin.id, reviewedAt: getCurrentTime() }),
+        reviewedBy: admin.id,
+        ...(affected.length ? {} : { reviewedAt: getCurrentTime() }),
       });
       if (!affected.length && current.doctorId) {
         await this.repository.markDoctorSchedulesAbsent(
@@ -1104,6 +1106,7 @@ export class SchedulesService {
       await this.ensureDefaultDoctorSlots(
         shiftDate,
         new Date(shiftDate.getTime() + 86400000),
+        targetDoctorId,
       );
       const matchingSlot = await this.repository.findAvailableReplacementSlotAt(
         targetDoctorId,
@@ -1121,14 +1124,21 @@ export class SchedulesService {
       const current = await client.scheduleException.findUnique({
         where: { id },
         include: {
+          leaveRequest: true,
           careSession: {
             include: { appointmentSlot: true, appointment: true },
           },
           reassignments: true,
         },
       });
-      if (!current || current.status === ScheduleExceptionStatus.RESOLVED)
-        throw new ConflictException('Schedule exception is already resolved');
+      if (
+        !current ||
+        current.status !== ScheduleExceptionStatus.PENDING_REASSIGNMENT ||
+        current.leaveRequest.status !== LeaveRequestStatus.RESOLVING
+      )
+        throw new ConflictException(
+          'The schedule exception is not waiting for an admin proposal',
+        );
 
       const reason = input.reason?.trim() || null;
       if (input.resolution === ScheduleExceptionResolution.CANCELLED) {
@@ -1471,7 +1481,7 @@ export class SchedulesService {
 
     await this.repository.updateLeaveRequest(client, leaveRequestId, {
       status: LeaveRequestStatus.APPROVED,
-      reviewedBy: actor.id,
+      reviewedBy: leaveRequest.reviewedBy ?? actor.id,
       reviewedAt: getCurrentTime(),
     });
     if (leaveRequest.doctorId && leaveRequest.endsAt) {
@@ -1482,13 +1492,28 @@ export class SchedulesService {
         leaveRequest.endsAt,
       );
     }
-    await this.recordAudit(
+    await this.auditLogs.record(
+      {
+        actor:
+          actor.role === UserRole.ADMIN
+            ? {
+                type: 'USER',
+                id: actor.id,
+                name: actor.name,
+                role: UserRole.ADMIN,
+              }
+            : { type: 'SYSTEM' },
+        actionCode: 'LEAVE_REQUEST_APPROVED',
+        module: 'SCHEDULES',
+        targetType: 'LEAVE_REQUEST',
+        targetId: leaveRequestId,
+        result: AuditLogResult.SUCCESS,
+        after: {
+          status: LeaveRequestStatus.APPROVED,
+          reviewedBy: leaveRequest.reviewedBy ?? actor.id,
+        },
+      },
       client,
-      actor,
-      'LEAVE_REQUEST_APPROVED',
-      'LEAVE_REQUEST',
-      leaveRequestId,
-      { status: LeaveRequestStatus.APPROVED },
     );
   }
 

@@ -172,7 +172,9 @@ export class MedicalRecordsService {
       select: { id: true },
     });
     if (!patient)
-      throw new NotFoundException('ChÆ°a cÃ³ há»“ sÆ¡ bá»‡nh nhÃ¢n liÃªn káº¿t.');
+      throw new NotFoundException(
+        'ChÆ°a cÃ³ há»“ sÆ¡ bá»‡nh nhÃ¢n liÃªn káº¿t.',
+      );
     return this.prisma.patientMedicalRecord.create({
       data: {
         patientId: patient.id,
@@ -260,10 +262,11 @@ export class MedicalRecordsService {
       throw new NotFoundException(
         'Không tìm thấy hồ sơ khám đã hoàn tất của bạn.',
       );
-    const { careSession, followUpDate, ...data } = consultation;
+    const { careSession, followUpDate, labOrderNotes, ...data } = consultation;
     const { patient, ...appointment } = careSession.appointment;
     return {
       ...data,
+      labOrderNotes: this.sanitizeLabOrderNotes(labOrderNotes),
       appointment,
       patient: {
         ...patient,
@@ -272,6 +275,32 @@ export class MedicalRecordsService {
       ...presentContext(careSession),
       followUpDate: followUpDate?.toISOString().slice(0, 10) ?? null,
     };
+  }
+
+  private sanitizeLabOrderNotes(raw: string | null): string | null {
+    if (!raw) return null;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (
+        typeof parsed !== 'object' ||
+        parsed === null ||
+        Array.isArray(parsed)
+      )
+        return null;
+      const data = parsed as Record<string, unknown>;
+      const services = Array.isArray(data.orders)
+        ? (data.orders as unknown[])
+            .map((entry) => {
+              if (typeof entry !== 'object' || entry === null) return '';
+              const service = (entry as Record<string, unknown>).service;
+              return typeof service === 'string' ? service : '';
+            })
+            .filter(Boolean)
+        : [];
+      return services.length ? services.join('; ') : null;
+    } catch {
+      return raw;
+    }
   }
 
   private consultationWhere(

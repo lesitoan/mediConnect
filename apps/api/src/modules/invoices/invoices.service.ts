@@ -211,10 +211,15 @@ export class InvoicesService {
         },
         consultationFee: item.consultationFee,
         canCreateInvoice:
-          item.specialtyIsActive && item.consultationFee !== null,
+          item.specialtyIsActive &&
+          item.consultationFee !== null &&
+          new Prisma.Decimal(item.consultationFee).isPositive() &&
+          new Prisma.Decimal(item.consultationFee).isInteger(),
         blockedReason: !item.specialtyIsActive
           ? 'SPECIALTY_INACTIVE'
-          : item.consultationFee === null
+          : item.consultationFee === null ||
+              !new Prisma.Decimal(item.consultationFee).isPositive() ||
+              !new Prisma.Decimal(item.consultationFee).isInteger()
             ? 'FEE_NOT_CONFIGURED'
             : null,
       })),

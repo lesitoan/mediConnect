@@ -4,6 +4,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUrl,
   IsUUID,
   MaxLength,
   Matches,
@@ -54,5 +55,6 @@ export class UpdateDoctorDto extends UpdateAccountIdentityDto {
   @IsOptional()
   @IsString()
   @MaxLength(500)
+  @IsUrl({ protocols: ['https'], require_protocol: true })
   avatarUrl?: string | null;
 }

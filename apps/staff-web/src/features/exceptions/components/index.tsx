@@ -52,7 +52,8 @@ export function ExceptionManagementView() {
     groups.find((group) => group.id === detailsDrawer.data?.groupId) ?? null;
   const selectedAppointment =
     selectedGroup?.appointments.find(
-      (appointment) => appointment.id === detailsDrawer.data?.appointmentId,
+      (appointment) =>
+        appointment.exceptionId === detailsDrawer.data?.exceptionId,
     ) ?? null;
 
   return (
@@ -127,6 +128,7 @@ export function ExceptionManagementView() {
         )}
       </div>
       <ExceptionDetailsDrawer
+        key={selectedAppointment?.exceptionId ?? "empty"}
         group={selectedGroup}
         appointment={selectedAppointment}
         isOpen={detailsDrawer.isOpen}

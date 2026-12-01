@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import toast from "react-hot-toast";
+import { useAppDispatch } from "@/lib/redux/hooks";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -19,6 +20,7 @@ import {
   parseVnd,
 } from "../invoiceUtils";
 import {
+  invoicesApi,
   useGetInvoiceQuery,
   usePrepareInvoiceQrMutation,
 } from "../services/invoicesApi";
@@ -53,12 +55,15 @@ export function InvoiceQrDialog({
   initialQr: InvoiceQr;
   onClose: () => void;
 }) {
+  const dispatch = useAppDispatch();
   const [qr, setQr] = useState(initialQr);
   const [error, setError] = useState("");
+  const [shouldPoll, setShouldPoll] = useState(true);
   const [prepareQr, { isLoading }] = usePrepareInvoiceQrMutation();
   const preparingRef = useRef(false);
+  const hasInvalidatedListRef = useRef(false);
   const query = useGetInvoiceQuery(qr.invoiceId, {
-    pollingInterval: 5000,
+    pollingInterval: shouldPoll ? 5000 : 0,
     skipPollingIfUnfocused: true,
     refetchOnMountOrArgChange: true,
   });
@@ -66,6 +71,15 @@ export function InvoiceQrDialog({
   const isSettled =
     invoice && ["PAID", "OVERPAID"].includes(invoice.paymentStatus);
   const blockedReason = invoice ? collectionBlockedReason(invoice) : null;
+  useEffect(() => {
+    if (isSettled || blockedReason) {
+      queueMicrotask(() => setShouldPoll(false));
+    }
+    if (isSettled && !hasInvalidatedListRef.current) {
+      hasInvalidatedListRef.current = true;
+      dispatch(invoicesApi.util.invalidateTags([{ type: "INVOICES", id: "LIST" }]));
+    }
+  }, [isSettled, blockedReason, dispatch]);
   const isCurrentAmount =
     invoice && parseVnd(qr.amount) === parseVnd(invoice.outstandingAmount);
   const canShowQr =

@@ -10,13 +10,11 @@ const STAFF_HOME_PATHS: Record<StaffRole, string> = {
 
 const STAFF_PATHS: Record<StaffRole, string[]> = {
   ADMIN: [
-    "/overview",
     "/doctors",
     "/users",
     "/schedules",
     "/exceptions",
     "/audit-logs",
-    "/settings",
     "/diagnostic-results",
     "/invoices/list",
   ],

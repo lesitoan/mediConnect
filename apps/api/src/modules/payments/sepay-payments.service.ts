@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { createHash } from 'node:crypto';
 import {
   AuditLogResult,
+  CareSessionStatus,
   PaymentTransactionStatus,
   Prisma,
   UserRole,
@@ -247,6 +248,7 @@ export class SepayPaymentsService {
             },
           });
           if (reconciled.count !== 1) return;
+          await this.completePaidCareSession(tx, invoice);
           await this.audit.record(
             {
               actor: { type: 'SYSTEM' },
@@ -288,6 +290,12 @@ export class SepayPaymentsService {
             reconciliationNote: reason,
           },
         });
+        if (
+          invoice &&
+          transaction.status === PaymentTransactionStatus.SUCCESS
+        ) {
+          await this.completePaidCareSession(tx, invoice);
+        }
         await this.audit.record(
           {
             actor: { type: 'SYSTEM' },
@@ -309,5 +317,22 @@ export class SepayPaymentsService {
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
     return { success: true };
+  }
+
+  private async completePaidCareSession(
+    tx: Prisma.TransactionClient,
+    invoice: { id: string; consultationId: string | null },
+  ): Promise<void> {
+    if (!invoice.consultationId) return;
+    const updatedSummary = await this.invoices.summary(tx, invoice.id);
+    if (new Prisma.Decimal(updatedSummary.outstandingAmount).lte(0)) {
+      await tx.careSession.updateMany({
+        where: {
+          consultation: { id: invoice.consultationId },
+          status: CareSessionStatus.WAITING_PAYMENT,
+        },
+        data: { status: CareSessionStatus.COMPLETED },
+      });
+    }
   }
 }
