@@ -61,7 +61,11 @@ export function QueueCard({
             (isCall && callDisabled) ||
             (isStart && !item.canStart) ||
             (isComplete && !item.canComplete) ||
-            (isSkip && (!item.canSkip || isSkipDisabled));
+            (isSkip &&
+              (!item.canAct ||
+                isSkipDisabled ||
+                (!item.canSkip && item.skipAllowedInSeconds === 0))) ||
+            (action === "RESTORE" && !item.canRestore);
           return (
             <div key={action} className="flex flex-col">
               <Button

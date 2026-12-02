@@ -29,7 +29,7 @@ export interface PatientAppointment {
   startsAt?: string;
   endsAt?: string;
   doctorName: string;
-  doctorDegree: string;
+  doctorTitle: string;
   room: string;
   specialtyId?: string;
   specialtyName: string;

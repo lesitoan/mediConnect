@@ -141,7 +141,7 @@ export function CheckInSuccessModal({
               <span className="text-muted">Bác sĩ / Phòng khám</span>
               <div className="text-right">
                 <div className="text-body font-bold text-foreground">
-                  {appointment.doctorDegree} {appointment.doctorName}
+                  {appointment.doctorTitle} {appointment.doctorName}
                 </div>
                 <div className="text-caption text-muted">
                   {appointment.room} • {appointment.specialtyName}
