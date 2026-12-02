@@ -65,7 +65,8 @@ export function QueueManagementView() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isError, setIsError] = useState(false);
-  const [serverTime, setServerTime] = useState(0);
+  const [serverTime, setServerTime] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
   const detailRequestId = useRef(0);
 
   const refreshBoard = useCallback(
@@ -139,13 +140,17 @@ export function QueueManagementView() {
         setDoctors(getQueueDoctorOptions(nextDoctors));
         if (
           currentUser?.role === "RECEPTIONIST" &&
-          filters.doctorId === "ALL" &&
-          nextDoctors[0]
+          filters.doctorId === "ALL"
         ) {
-          setFilters((current) => ({
-            ...current,
-            doctorId: nextDoctors[0].id,
-          }));
+          if (nextDoctors[0]) {
+            setFilters((current) => ({
+              ...current,
+              doctorId: nextDoctors[0].id,
+            }));
+          } else {
+            setBoard(null);
+            setIsLoading(false);
+          }
         }
       })
       .catch((error: unknown) => {
@@ -160,10 +165,10 @@ export function QueueManagementView() {
         }
       });
     return () => controller.abort();
-  }, [currentUser?.role, filters.doctorId, filters.specialtyId]);
+  }, [currentUser?.role, filters.specialtyId]);
 
   useEffect(() => {
-    const interval = window.setInterval(() => setServerTime(Date.now()), 1000);
+    const interval = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(interval);
   }, []);
 
@@ -216,7 +221,7 @@ export function QueueManagementView() {
 
   const getSecondsToSkip = (item: QueueItem) => {
     if (item.status !== "CALLED") return 0;
-    const elapsed = Math.floor((Date.now() - serverTime) / 1000);
+    const elapsed = Math.max(0, Math.floor((now - serverTime) / 1000));
     return Math.max(0, item.skipAllowedInSeconds - elapsed);
   };
 

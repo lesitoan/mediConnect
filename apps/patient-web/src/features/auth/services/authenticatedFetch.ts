@@ -4,15 +4,22 @@ const API_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ||
   "http://localhost:4000/api/v1";
 
-async function refreshSession() {
-  const response = await fetch(`${API_URL}/authentication/refresh`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({}),
-  });
+let inflightRefresh: Promise<boolean> | null = null;
 
-  return response.ok;
+async function refreshSession() {
+  if (!inflightRefresh) {
+    inflightRefresh = fetch(`${API_URL}/authentication/refresh`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    })
+      .then((response) => response.ok)
+      .finally(() => {
+        inflightRefresh = null;
+      });
+  }
+  return inflightRefresh;
 }
 
 export async function authenticatedFetch(

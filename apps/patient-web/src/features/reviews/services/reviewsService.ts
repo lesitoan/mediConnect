@@ -93,7 +93,7 @@ export async function getEligibleVisits() {
   if (!response.ok) {
     const message = Array.isArray(payload.message)
       ? payload.message.join(", ")
-      : payload.message || "KhÃ´ng thá»ƒ táº£i danh sÃ¡ch phiÃªn khÃ¡m.";
+      : payload.message || "Không thể tải danh sách phiên khám.";
     throw new ReviewApiError(message, response.status);
   }
   return payload.data;

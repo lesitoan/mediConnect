@@ -55,8 +55,8 @@ export function DoctorQueueView() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isError, setIsError] = useState(false);
-  const [serverTime, setServerTime] = useState(0);
-  const [now, setNow] = useState(0);
+  const [serverTime, setServerTime] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
   const [actionState, setActionState] = useState<{
     item: QueueItem;
     action: QueueAction;
@@ -121,13 +121,15 @@ export function DoctorQueueView() {
 
   const getSecondsToSkip = (item: QueueItem): number => {
     if (item.status !== "CALLED") return 0;
-    return Math.max(
-      0,
-      item.skipAllowedInSeconds - Math.floor((now - serverTime) / 1000),
-    );
+    const elapsed = Math.max(0, Math.floor((now - serverTime) / 1000));
+    return Math.max(0, item.skipAllowedInSeconds - elapsed);
   };
 
   const handleAction = (item: QueueItem, action: QueueAction) => {
+    const canSkipNow =
+      item.canAct &&
+      (item.canSkip ||
+        (item.skipAllowedInSeconds > 0 && getSecondsToSkip(item) === 0));
     const canAction =
       action === "CALL"
         ? item.canCall
@@ -136,7 +138,7 @@ export function DoctorQueueView() {
           : action === "COMPLETE"
             ? item.canComplete
             : action === "SKIP"
-              ? item.canSkip
+              ? canSkipNow
               : item.canRestore;
     if (!canAction) {
       const reason =
@@ -287,8 +289,10 @@ export function DoctorQueueView() {
                                     : action === "COMPLETE"
                                       ? !item.canComplete
                                       : action === "SKIP"
-                                        ? !item.canSkip ||
-                                          getSecondsToSkip(item) > 0
+                                        ? !item.canAct ||
+                                          getSecondsToSkip(item) > 0 ||
+                                          (!item.canSkip &&
+                                            item.skipAllowedInSeconds === 0)
                                         : !item.canRestore;
                               return (
                                 <Button

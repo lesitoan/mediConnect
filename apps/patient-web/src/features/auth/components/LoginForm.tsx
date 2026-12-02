@@ -47,7 +47,6 @@ export default function LoginForm() {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
-  const [remember, setRemember] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [verificationChallenge, setVerificationChallenge] =
@@ -203,16 +202,7 @@ export default function LoginForm() {
           </div>
         </div>
 
-        <div className="flex items-center justify-between text-xs">
-          <label className="flex cursor-pointer items-center gap-2 text-slate-600">
-            <input
-              type="checkbox"
-              checked={remember}
-              onChange={(e) => setRemember(e.target.checked)}
-              className="h-4 w-4 accent-[#2B6CB0]"
-            />
-            Ghi nhớ đăng nhập
-          </label>
+        <div className="flex items-center justify-end text-xs">
           <Link
             href="/quen-mat-khau"
             className="font-bold text-[#174A8F] hover:underline"

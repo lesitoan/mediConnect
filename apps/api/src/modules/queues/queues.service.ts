@@ -1,9 +1,10 @@
-﻿import {
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
   InternalServerErrorException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Optional } from '@nestjs/common';
@@ -17,6 +18,7 @@ import { clinicDate, clinicDateString } from '../../common/utils/clinic-date';
 import { getCurrentTime } from '../../common/utils/e2e-clock';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { PrismaService } from '../database/services/prisma.service';
+import { sqlTable } from '../database/utils/sql-table';
 import type { CurrentUserDto } from '../users/dto/responses/current-user.dto';
 import { QueueBoardQueryDto } from './dto/queue-board-query.dto';
 
@@ -320,6 +322,8 @@ export function isDoctorAvailableForAutoCall(
 
 @Injectable()
 export class QueuesService {
+  private readonly logger = new Logger(QueuesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly auditLogs?: AuditLogsService,
@@ -391,25 +395,27 @@ export class QueuesService {
           ),
         ),
       ];
-      const doctorQueues = await Promise.all(
-        doctorIds.map(
-          async (id) =>
-            [
-              id,
-              await this.prisma.careSession.findMany({
-                where: {
-                  queueDate: dateStart,
-                  status: {
-                    in: [...DOCTOR_QUEUE_STATUSES],
-                  },
-                  appointmentSlot: { doctorSchedule: { doctorId: id } },
-                },
-                include: QUEUE_INCLUDE,
-              }),
-            ] as const,
-        ),
-      );
-      const queueByDoctor = new Map(doctorQueues);
+      const allDoctorSessions = doctorIds.length
+        ? await this.prisma.careSession.findMany({
+            where: {
+              queueDate: dateStart,
+              status: {
+                in: [...DOCTOR_QUEUE_STATUSES],
+              },
+              appointmentSlot: {
+                doctorSchedule: { doctorId: { in: doctorIds } },
+              },
+            },
+            include: QUEUE_INCLUDE,
+          })
+        : [];
+      const queueByDoctor = new Map<string, QueueSession[]>();
+      for (const item of allDoctorSessions) {
+        const docId = item.appointmentSlot.doctorSchedule.doctor.id;
+        const list = queueByDoctor.get(docId);
+        if (list) list.push(item);
+        else queueByDoctor.set(docId, [item]);
+      }
       const items = sortQueueSessions(sessions).map((session) => {
         const doctorId = session.appointmentSlot.doctorSchedule.doctor.id;
         return this.presentItem(
@@ -456,18 +462,18 @@ export class QueuesService {
   }
 
   async call(careSessionId: string, user: CurrentUserDto) {
-    const date = clinicDateString();
+    let date = clinicDateString();
     try {
       await this.prisma.$transaction(
         async (tx) => {
-          const session = await this.lockSession(tx, careSessionId);
+          const session = await this.lockDoctorAndSession(tx, careSessionId);
           const doctorId = session.appointmentSlot.doctorSchedule.doctor.id;
           this.assertDoctorAccess(
             user,
             session.appointmentSlot.doctorSchedule.doctor.userId,
           );
-          await this.lockDoctorQueue(tx, doctorId);
           const current = await this.readSession(tx, careSessionId);
+          if (current.queueDate) date = clinicDateString(current.queueDate);
           const candidates = await this.loadDoctorQueue(
             tx,
             doctorId,
@@ -491,31 +497,15 @@ export class QueuesService {
   }
 
   async startConsultation(careSessionId: string, user: CurrentUserDto) {
-    const date = clinicDateString();
+    let date = clinicDateString();
     try {
       await this.prisma.$transaction(
         async (tx) => {
-          const target = await tx.careSession.findUnique({
-            where: { id: careSessionId },
-            select: {
-              appointmentSlot: {
-                select: {
-                  doctorSchedule: {
-                    select: { doctorId: true },
-                  },
-                },
-              },
-            },
-          });
-          if (!target) throw new NotFoundException('Không tìm thấy lượt khám.');
-          await this.lockDoctorQueue(
-            tx,
-            target.appointmentSlot.doctorSchedule.doctorId,
-          );
-          const session = await this.lockSession(tx, careSessionId);
+          const session = await this.lockDoctorAndSession(tx, careSessionId);
           const doctor = session.appointmentSlot.doctorSchedule.doctor;
           this.assertDoctorAccess(user, doctor.userId);
           const current = await this.readSession(tx, careSessionId);
+          if (current.queueDate) date = clinicDateString(current.queueDate);
           if (current.status !== CareSessionStatus.CALLED)
             throw new ConflictException(
               'Chỉ có thể bắt đầu lượt đang được gọi.',
@@ -583,31 +573,15 @@ export class QueuesService {
   ) {
     if (!expectedUpdatedAt)
       throw new BadRequestException(['expectedUpdatedAt should not be empty']);
-    const date = clinicDateString();
+    let date = clinicDateString();
     try {
       await this.prisma.$transaction(
         async (tx) => {
-          const target = await tx.careSession.findUnique({
-            where: { id: careSessionId },
-            select: {
-              appointmentSlot: {
-                select: {
-                  doctorSchedule: {
-                    select: { doctorId: true },
-                  },
-                },
-              },
-            },
-          });
-          if (!target) throw new NotFoundException('Không tìm thấy lượt khám.');
-          await this.lockDoctorQueue(
-            tx,
-            target.appointmentSlot.doctorSchedule.doctorId,
-          );
-          const session = await this.lockSession(tx, careSessionId);
+          const session = await this.lockDoctorAndSession(tx, careSessionId);
           const doctor = session.appointmentSlot.doctorSchedule.doctor;
           this.assertDoctorAccess(user, doctor.userId);
           const current = await this.readSession(tx, careSessionId);
+          if (current.queueDate) date = clinicDateString(current.queueDate);
           if (current.status !== CareSessionStatus.IN_CONSULTATION)
             throw new ConflictException(
               'Chỉ có thể hoàn thành lượt đang khám.',
@@ -704,24 +678,24 @@ export class QueuesService {
   }
 
   async skip(careSessionId: string, user: CurrentUserDto) {
-    const date = clinicDateString();
+    let date = clinicDateString();
     try {
       await this.prisma.$transaction(
         async (tx) => {
-          const session = await this.lockSession(tx, careSessionId);
+          const session = await this.lockDoctorAndSession(tx, careSessionId);
           const doctor = session.appointmentSlot.doctorSchedule.doctor;
           this.assertDoctorAccess(user, doctor.userId);
-          await this.lockDoctorQueue(tx, doctor.id);
           const current = await this.readSession(tx, careSessionId);
+          if (current.queueDate) date = clinicDateString(current.queueDate);
           if (current.status !== CareSessionStatus.CALLED)
             throw new ConflictException(
-              'Chá»‰ cÃ³ thá»ƒ bá» qua bá»‡nh nhÃ¢n Ä‘ang Ä‘Æ°á»£c gá»i.',
+              'Chỉ có thể bỏ qua bệnh nhân đang được gọi.',
             );
           const now = getCurrentTime();
           const remainingSeconds = skipAllowedInSeconds(current.calledAt, now);
           if (remainingSeconds > 0)
             throw new ConflictException(
-              `Bá»‡nh nhÃ¢n chÆ°a Ä‘Æ°á»£c gá»i Ä‘á»§ ba phÃºt. CÃ²n ${remainingSeconds} giÃ¢y ná»¯a má»›i Ä‘Æ°á»£c bá» qua.`,
+              `Bệnh nhân chưa được gọi đủ ba phút. Còn ${remainingSeconds} giây nữa mới được bỏ qua.`,
             );
           const nextSkipCount = current.skipCount + 1;
           const nextStatus = getStatusAfterSkip(nextSkipCount);
@@ -785,18 +759,18 @@ export class QueuesService {
   }
 
   async restore(careSessionId: string, user: CurrentUserDto) {
-    const date = clinicDateString();
+    let date = clinicDateString();
     try {
       await this.prisma.$transaction(
         async (tx) => {
-          const session = await this.lockSession(tx, careSessionId);
+          const session = await this.lockDoctorAndSession(tx, careSessionId);
           const doctor = session.appointmentSlot.doctorSchedule.doctor;
           this.assertDoctorAccess(user, doctor.userId);
-          await this.lockDoctorQueue(tx, doctor.id);
           const current = await this.readSession(tx, careSessionId);
+          if (current.queueDate) date = clinicDateString(current.queueDate);
           if (current.status !== CareSessionStatus.SKIPPED)
             throw new ConflictException(
-              'Chá»‰ cÃ³ thá»ƒ Ä‘Æ°a bá»‡nh nhÃ¢n Ä‘ang á»Ÿ tráº¡ng thÃ¡i bá» qua trá»Ÿ láº¡i.',
+              'Chỉ có thể đưa bệnh nhân đang ở trạng thái bỏ qua trở lại.',
             );
           await tx.careSession.update({
             where: { id: current.id },
@@ -822,7 +796,7 @@ export class QueuesService {
         include: QUEUE_INCLUDE,
       });
       if (!session)
-        throw new NotFoundException('KhÃ´ng tÃ¬m tháº¥y lÆ°á»£t khÃ¡m.');
+        throw new NotFoundException('Không tìm thấy lượt khám.');
       this.assertDoctorAccess(
         user,
         session.appointmentSlot.doctorSchedule.doctor.userId,
@@ -873,19 +847,44 @@ export class QueuesService {
     });
   }
 
+  private async lockDoctorAndSession(
+    tx: Prisma.TransactionClient,
+    careSessionId: string,
+  ) {
+    const target = await tx.careSession.findUnique({
+      where: { id: careSessionId },
+      select: {
+        appointmentSlot: {
+          select: {
+            doctorSchedule: {
+              select: { doctorId: true },
+            },
+          },
+        },
+      },
+    });
+    if (!target) throw new NotFoundException('Không tìm thấy lượt khám.');
+    await this.lockDoctorQueue(
+      tx,
+      target.appointmentSlot.doctorSchedule.doctorId,
+    );
+    return this.lockSession(tx, careSessionId);
+  }
+
   private async lockSession(
     tx: Prisma.TransactionClient,
     careSessionId: string,
   ) {
+    const careSessionsTable = sqlTable(this.prisma.schemaName, 'care_sessions');
     await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM care_sessions WHERE id = ${careSessionId}::uuid FOR UPDATE
+      SELECT id FROM ${careSessionsTable} WHERE id = ${careSessionId}::uuid FOR UPDATE
     `;
     const session = await tx.careSession.findUnique({
       where: { id: careSessionId },
       include: QUEUE_INCLUDE,
     });
     if (!session)
-      throw new NotFoundException('KhÃ´ng tÃ¬m tháº¥y lÆ°á»£t khÃ¡m.');
+      throw new NotFoundException('Không tìm thấy lượt khám.');
     return session;
   }
 
@@ -898,7 +897,7 @@ export class QueuesService {
       include: QUEUE_INCLUDE,
     });
     if (!session)
-      throw new NotFoundException('KhÃ´ng tÃ¬m tháº¥y lÆ°á»£t khÃ¡m.');
+      throw new NotFoundException('Không tìm thấy lượt khám.');
     return session;
   }
 
@@ -919,7 +918,7 @@ export class QueuesService {
     });
     if (!doctor)
       throw new ForbiddenException(
-        'TÃ i khoáº£n bÃ¡c sÄ© chÆ°a Ä‘Æ°á»£c gáº¯n há»“ sÆ¡ bÃ¡c sÄ©.',
+        'Tài khoản bác sĩ chưa được gắn hồ sơ bác sĩ.',
       );
     return doctor.id;
   }
@@ -927,7 +926,7 @@ export class QueuesService {
   private assertDoctorAccess(user: CurrentUserDto, doctorUserId: string) {
     if (user.role === 'DOCTOR' && user.id !== doctorUserId)
       throw new ForbiddenException(
-        'BÃ¡c sÄ© chá»‰ Ä‘Æ°á»£c thao tÃ¡c hÃ ng chá» cá»§a mÃ¬nh.',
+        'Bác sĩ chỉ được thao tác hàng chờ của mình.',
       );
   }
 
@@ -955,7 +954,11 @@ export class QueuesService {
   ) {
     const doctor = session.appointmentSlot.doctorSchedule.doctor;
     const startsAt = session.appointmentSlot.startsAt;
-    const isLate = startsAt.getTime() < now.getTime();
+    const isLate =
+      session.priorityType === CareSessionPriorityType.APPOINTMENT_LATE ||
+      (session.checkedInAt
+        ? session.checkedInAt.getTime() > startsAt.getTime()
+        : startsAt.getTime() < now.getTime());
     return {
       careSessionId: session.id,
       appointmentId: session.appointment.id,
@@ -1036,17 +1039,18 @@ export class QueuesService {
       const code = (error as { code?: unknown }).code;
       if (code === 'P2034' || code === 'P2028')
         throw new ConflictException(
-          'HÃ ng chá» vá»«a Ä‘Æ°á»£c cáº­p nháº­t. Vui lÃ²ng táº£i láº¡i rá»“i thá»­ láº¡i.',
+          'Hàng chờ vừa được cập nhật. Vui lòng tải lại rồi thử lại.',
         );
       if (code === 'P2002')
         throw new ConflictException(
           'Phiên khám vừa được cập nhật. Vui lòng tải lại rồi thử lại.',
         );
       if (code === 'P2025')
-        throw new NotFoundException('KhÃ´ng tÃ¬m tháº¥y lÆ°á»£t khÃ¡m.');
+        throw new NotFoundException('Không tìm thấy lượt khám.');
     }
+    this.logger.error('Queue operation failed', error instanceof Error ? error.stack : String(error));
     throw new InternalServerErrorException(
-      'KhÃ´ng thá»ƒ xá»­ lÃ½ hÃ ng chá» lÃºc nÃ y. Vui lÃ²ng thá»­ láº¡i.',
+      'Không thể xử lý hàng chờ lúc này. Vui lòng thử lại.',
     );
   }
 }

@@ -33,7 +33,7 @@ type AppointmentAvailabilityResponse = {
   }>;
 };
 
-type PatientAppointmentResponse = {
+export type PatientAppointmentResponse = {
   id: string;
   appointmentCode: string;
   status: "CONFIRMED" | "PENDING_RESOLUTION" | "CANCELLED";
@@ -63,6 +63,8 @@ type PatientAppointmentResponse = {
     };
   }>;
   invoices: Array<{
+    id: string;
+    invoiceCode: string;
     totalAmount: string;
     status: "OPEN" | "VOID";
     transactions: Array<{ amount: string }>;
@@ -261,10 +263,13 @@ function mapPatientAppointment(
                 : appointment.status === "PENDING_RESOLUTION"
                 ? "pending"
                 : "confirmed";
-  const invoice = appointment.invoices[0];
+  const invoice =
+    appointment.invoices.find((item) => item.status === "OPEN") ??
+    appointment.invoices.find((item) => item.status !== "VOID");
   const amount = invoice ? Number(invoice.totalAmount) : Number.NaN;
   const isPaid =
     !!invoice &&
+    Number(invoice.totalAmount) > 0 &&
     invoice.transactions.reduce(
       (total, transaction) => total + Number(transaction.amount),
       0,

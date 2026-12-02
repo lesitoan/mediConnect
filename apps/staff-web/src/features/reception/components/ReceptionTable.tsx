@@ -93,7 +93,7 @@ export function ReceptionTable({
               <TableCell className="px-3.5 py-3 align-middle">
                 <div className="flex flex-col">
                   <span className="max-w-[250px] truncate text-body font-semibold text-foreground">
-                    {appointment.doctorDegree} {appointment.doctorName}
+                    {appointment.doctorTitle} {appointment.doctorName}
                   </span>
                   <span className="mt-0.5 text-caption text-muted">
                     {appointment.room} • {appointment.specialtyName}

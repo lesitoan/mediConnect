@@ -12,7 +12,14 @@ const CONSULTATION_INCLUDE = {
       appointmentSlot: {
         include: {
           doctorSchedule: {
-            include: { doctor: { include: { user: true, specialty: true } } },
+            include: {
+              doctor: {
+                include: {
+                  user: { select: { id: true, fullName: true } },
+                  specialty: true,
+                },
+              },
+            },
           },
         },
       },

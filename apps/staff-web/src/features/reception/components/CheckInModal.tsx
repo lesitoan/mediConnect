@@ -73,7 +73,8 @@ export function CheckInModal({
   }, [appointment, isOpen]);
 
   if (!appointment) return null;
-  const currentAppointment = detail ?? appointment;
+  const currentAppointment =
+    detail?.id === appointment.id ? detail : appointment;
   const isLate = currentAppointment.status === "LATE";
 
   const handleConfirm = async () => {
@@ -146,7 +147,7 @@ export function CheckInModal({
                     Bác sĩ phụ trách
                   </span>
                   <span className="font-bold text-foreground">
-                    {currentAppointment.doctorDegree}{" "}
+                    {currentAppointment.doctorTitle}{" "}
                     {currentAppointment.doctorName}
                   </span>
                 </div>

@@ -111,10 +111,14 @@ export async function verifyRegistrationOtp(challengeId: string, otp: string) {
   }
 }
 
-export async function resendRegistrationOtp(phone: string) {
+export async function resendRegistrationOtp(identifier: string) {
+  const contact = identifier.trim();
   return request<OtpChallenge>("/authentication/send_otp", {
     method: "POST",
-    body: JSON.stringify({ phone, purpose: "REGISTER" }),
+    body: JSON.stringify({
+      ...(contact.includes("@") ? { email: contact } : { phone: contact }),
+      purpose: "REGISTER",
+    }),
   });
 }
 
@@ -134,6 +138,7 @@ export async function authenticatePatient(
 
   const user = await getCurrentUser();
   if (user.role !== "PATIENT") {
+    await logoutPatient().catch(() => undefined);
     throw new Error("Tài khoản này không có quyền truy cập cổng bệnh nhân.");
   }
   return user;

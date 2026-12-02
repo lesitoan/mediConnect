@@ -29,11 +29,14 @@ export async function getVisit(code: string): Promise<Visit | null> {
 
   const { consultation } = item;
   const { careSession } = consultation;
-  const doctor = careSession.appointmentSlot.doctorSchedule.doctor;
-  const startsAt = new Date(careSession.appointmentSlot.startsAt);
+  const doctor = careSession.appointmentSlot?.doctorSchedule.doctor;
+  const startsAt = careSession.appointmentSlot
+    ? new Date(careSession.appointmentSlot.startsAt)
+    : new Date(consultation.completedAt ?? Date.now());
   const completedAt = consultation.completedAt
     ? new Date(consultation.completedAt)
     : startsAt;
+  const doctorName = doctor?.user.fullName ?? "Bác sĩ";
 
   return {
     code,
@@ -42,10 +45,10 @@ export async function getVisit(code: string): Promise<Visit | null> {
     consultationId: consultation.id,
     isPaid: true,
     doctor: {
-      name: doctor.user.fullName,
+      name: doctorName,
       specialty: careSession.specialty.name,
       clinic: CLINIC,
-      initials: initialsOf(doctor.user.fullName),
+      initials: initialsOf(doctorName),
     },
     time: `${startsAt.toLocaleTimeString("vi-VN", {
       hour: "2-digit",

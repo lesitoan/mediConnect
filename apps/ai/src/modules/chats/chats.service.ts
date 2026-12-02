@@ -56,9 +56,8 @@ export class ChatsService {
       );
 
     if (intent.intent === "SEARCH_KNOWLEDGE") {
-      const documents = await this.retrieval.search(
-        intent.searchQuery || dto.message,
-      );
+      const question = intent.searchQuery || dto.message;
+      const documents = await this.retrieval.search(question);
       if (!documents.length)
         return reply(
           "Kho thông tin hiện chưa có nội dung phù hợp với câu hỏi này. Bạn có thể hỏi về cách tra cứu bác sĩ, lịch trống hoặc hướng dẫn đi khám.",
@@ -70,7 +69,7 @@ export class ChatsService {
         Không tự tạo giá, địa chỉ, liên hệ, bác sĩ hoặc giờ khám. Nếu thiếu dữ kiện, nói rõ chưa có thông tin.
         Giữ nguyên tính chất "hướng dẫn tham khảo" của nội dung mẫu. sourceIds chỉ gồm ID tài liệu thực sự hỗ trợ câu trả lời.
         Nếu tài liệu không đủ để trả lời, sourceIds rỗng và nói chưa có dữ liệu.`,
-          { question: intent.searchQuery, documents },
+          { question, documents },
           z.toJSONSchema(KNOWLEDGE_ANSWER_SCHEMA),
         ),
       );
@@ -82,6 +81,18 @@ export class ChatsService {
           ? output.answer
           : "Kho thông tin hiện chưa có dữ liệu để trả lời câu hỏi này.",
         sources,
+      );
+    }
+
+    if (intent.intent === "LIST_SPECIALTIES") {
+      const result = await this.api.specialties(
+        intent.specialtyName ?? undefined,
+      );
+      if (!result.items.length)
+        return reply("Hiện chưa có chuyên khoa phù hợp trong hệ thống.");
+      return reply(
+        `Các chuyên khoa hiện có:\n${result.items.map((item) => `• ${item.name} — Phòng ${item.roomCode}`).join("\n")}${result.total > result.items.length ? "\nCòn các chuyên khoa khác. Hãy nhập tên để thu hẹp kết quả." : ""}`,
+        [{ id: "api:specialties", title: "Danh mục chuyên khoa hiện tại" }],
       );
     }
 
@@ -97,18 +108,6 @@ export class ChatsService {
           `Bạn muốn chọn chuyên khoa nào?\n${specialties.items.map((item) => `• ${item.name}`).join("\n")}`,
         );
       filters.specialtyId = specialties.items[0].id;
-    }
-
-    if (intent.intent === "LIST_SPECIALTIES") {
-      const result = await this.api.specialties(
-        intent.specialtyName ?? undefined,
-      );
-      if (!result.items.length)
-        return reply("Hiện chưa có chuyên khoa phù hợp trong hệ thống.");
-      return reply(
-        `Các chuyên khoa hiện có:\n${result.items.map((item) => `• ${item.name} — Phòng ${item.roomCode}`).join("\n")}${result.total > result.items.length ? "\nCòn các chuyên khoa khác. Hãy nhập tên để thu hẹp kết quả." : ""}`,
-        [{ id: "api:specialties", title: "Danh mục chuyên khoa hiện tại" }],
-      );
     }
 
     if (intent.intent === "LIST_DOCTORS") {
