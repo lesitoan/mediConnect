@@ -368,13 +368,13 @@ export default function BookingForm() {
             slugify(item.name) === requestedSpecialty,
         );
 
-        const doctor = doctorItems.find(
-          (item) =>
-            item.id === requestedDoctor ||
-            slugify(item.user.fullName).endsWith(
-              requestedDoctor ?? "",
-            ),
-        );
+        const doctor = requestedDoctor
+          ? doctorItems.find(
+              (item) =>
+                item.id === requestedDoctor ||
+                slugify(item.user.fullName).endsWith(requestedDoctor),
+            )
+          : undefined;
 
         setSpecialtyId(
           specialty?.id ?? doctor?.specialty.id ?? "",

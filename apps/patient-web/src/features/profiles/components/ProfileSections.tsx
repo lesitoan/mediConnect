@@ -19,6 +19,7 @@ import {
   X,
 } from "@/components/layout/icons";
 import { changePassword } from "@/features/auth/services/authService";
+import { clearSession } from "@/features/auth/useAuth";
 import { formatProfileDate, type IdentityForm } from "../data";
 import type {
   PatientMedicalRecord,
@@ -591,10 +592,12 @@ export function SecuritySection() {
     setError(null);
     try {
       await changePassword(currentPassword, password);
-      setMessage("Đổi mật khẩu thành công. Vui lòng đăng nhập lại.");
+      clearSession();
+      setMessage("Đổi mật khẩu thành công. Đang chuyển về trang đăng nhập...");
       setCurrentPassword("");
       setPassword("");
       setConfirmation("");
+      window.location.assign("/login");
     } catch (changeError) {
       setError(
         changeError instanceof Error

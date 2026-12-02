@@ -45,7 +45,10 @@ export function useAuth() {
   useEffect(() => {
     if (!hydrationPromise) {
       hydrationPromise = getCurrentUser()
-        .then((user) => saveSession({ fullName: user.name }))
+        .then((user) => {
+          if (user.role === "PATIENT") saveSession({ fullName: user.name });
+          else clearSession();
+        })
         .catch(() => clearSession());
     }
 

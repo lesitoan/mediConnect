@@ -6,6 +6,7 @@ import {
   ShieldCheck,
   Check,
 } from "@/components/layout/icons";
+import { logoutPatient } from "@/features/auth/services/authService";
 import { clearSession, useAuth } from "@/features/auth/useAuth";
 import PatientBreadcrumb from "@/components/layout/PatientBreadcrumb";
 import { formatProfileDate, type IdentityForm } from "../data";
@@ -112,7 +113,8 @@ export default function ProfilePage() {
     setActive(id);
   };
 
-  const logout = () => {
+  const logout = async () => {
+    await logoutPatient().catch(() => undefined);
     clearSession();
     window.location.assign("/login");
   };

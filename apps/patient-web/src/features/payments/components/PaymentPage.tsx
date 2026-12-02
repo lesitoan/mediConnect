@@ -1,11 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Check, ChevronRight, Home, ShieldCheck } from "@/components/layout/icons";
+import type { PatientAppointmentResponse } from "@/features/appointments/services/appointmentsService";
 import { useAuth } from "@/features/auth/useAuth";
-import { fmt, getInvoice, totals } from "../data";
-import { markPaid, usePaidVisits } from "../paidStore";
+import { fmt, totals, type Invoice } from "../data";
+import {
+  createSepayQr,
+  getAppointmentByCode,
+  getAppointmentById,
+  type SepayQrData,
+} from "../services/paymentsService";
 import { BillTable, DoctorPanel, HeaderCard, Settlement } from "./InvoiceParts";
 import PaymentMethods, { type MethodKey } from "./PaymentMethods";
 
@@ -34,37 +40,145 @@ function Notice({
   );
 }
 
+function mapAppointmentToInvoice(appt: PatientAppointmentResponse): {
+  invoiceId: string | null;
+  isPaid: boolean;
+  view: Invoice;
+} | null {
+  const rawInv =
+    appt.invoices.find((item) => item.status === "OPEN") ??
+    appt.invoices.find((item) => item.status !== "VOID");
+  if (!rawInv) return null;
+
+  const totalAmount = Number(rawInv.totalAmount);
+  const paidAmount = rawInv.transactions.reduce(
+    (sum, tx) => sum + Number(tx.amount),
+    0,
+  );
+  const isPaid = totalAmount > 0 && paidAmount >= totalAmount;
+
+  const session = appt.careSessions[0];
+  const slot = session?.appointmentSlot;
+  const doctor = slot?.doctorSchedule.doctor;
+  const doctorName = doctor?.user.fullName ?? "Bác sĩ phụ trách";
+  const initials = (doctorName.trim().split(/\s+/).slice(-1)[0] ?? "").charAt(0).toUpperCase();
+  const startsAt = slot ? new Date(slot.startsAt) : new Date(appt.createdAt);
+
+  return {
+    invoiceId: rawInv.id,
+    isPaid,
+    view: {
+      code: appt.appointmentCode,
+      invoiceNo: rawInv.invoiceCode,
+      basePending: !isPaid,
+      doctor: {
+        name: doctorName,
+        dept: doctor?.specialty.name ?? session?.specialty.name ?? "Đa khoa",
+        initials,
+      },
+      location: doctor?.specialty.roomCode ? `Phòng ${doctor.specialty.roomCode}` : "Phòng khám MediConnect",
+      time: `${startsAt.toLocaleDateString("vi-VN")} • ${startsAt.toLocaleTimeString("vi-VN", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })}`,
+      diagnosis: "Viện phí phiên khám",
+      note: "Thanh toán tự động qua SePay VietQR hoặc trực tiếp tại quầy.",
+      items: [
+        {
+          icon: "visit",
+          name: `Khám chuyên khoa ${session?.specialty.name ?? ""}`.trim(),
+          desc: `Mã hóa đơn ${rawInv.invoiceCode}`,
+          original: totalAmount,
+          bhyt: 0,
+        },
+      ],
+      advance: paidAmount,
+      points: 0,
+    },
+  };
+}
+
 export default function PaymentPage({ code }: { code: string }) {
   const { user, ready } = useAuth();
-  const paidList = usePaidVisits();
 
+  const [appointment, setAppointment] = useState<PatientAppointmentResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
+  const [sepayQr, setSepayQr] = useState<SepayQrData | null>(null);
   const [done, setDone] = useState<null | "paid" | "counter">(null);
 
-  if (!ready) return <div className="min-h-[70vh]" aria-hidden="true" />;
+  useEffect(() => {
+    if (!ready || !user) return;
+    let cancelled = false;
+    setLoading(true);
+    setLoadError("");
+    getAppointmentByCode(code)
+      .then((data) => {
+        if (!cancelled) setAppointment(data);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setLoadError(err instanceof Error ? err.message : "Không thể tải hóa đơn.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, user, code]);
 
-  const inv = getInvoice(code);
+  const mapped = useMemo(
+    () => (appointment ? mapAppointmentToInvoice(appointment) : null),
+    [appointment],
+  );
+  const inv = mapped?.view ?? null;
   const remaining = inv ? totals(inv).remaining : 0;
 
+  useEffect(() => {
+    if (!sepayQr || done || !appointment?.id) return;
+    let cancelled = false;
+    const appointmentId = appointment.id;
+    const interval = setInterval(() => {
+      void getAppointmentById(appointmentId)
+        .then((fresh) => {
+          if (cancelled || !fresh) return;
+          setAppointment(fresh);
+          const next = mapAppointmentToInvoice(fresh);
+          if (next?.isPaid) {
+            setDone("paid");
+          }
+        })
+        .catch(() => undefined);
+    }, 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [sepayQr, done, appointment?.id]);
+
+  if (!ready || loading) return <div className="min-h-[70vh]" aria-hidden="true" />;
+
   const handlePay = async (method: MethodKey) => {
-    if (!inv || paying) return;
-    setPaying(true);
+    if (!mapped?.invoiceId || paying) return;
     setError("");
+    if (method === "counter") {
+      setDone("counter");
+      return;
+    }
+    setPaying(true);
     try {
-      // TODO: gọi API thanh toán (UC06 - Thanh toán):
-      // - SePay QR: backend tạo/lấy hóa đơn + mã thanh toán duy nhất và trả mã QR; trạng thái
-      //   "Đã thanh toán" chỉ cập nhật khi SePay gửi webhook (xác thực nguồn, chống xử lý trùng).
-      // - Tại quầy: lễ tân tìm hóa đơn, nhận tiền và xác nhận số tiền đã thu.
-      await new Promise((r) => setTimeout(r, 800));
-      if (method === "counter") {
-        setDone("counter");
-      } else {
-        markPaid(inv.code); // chỉ để demo
-        setDone("paid");
-      }
-    } catch {
-      setError("Không thể xử lý thanh toán lúc này. Vui lòng thử lại.");
+      const qr = await createSepayQr(mapped.invoiceId);
+      setSepayQr(qr);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Không thể tạo mã thanh toán SePay lúc này. Vui lòng thử lại.",
+      );
     } finally {
       setPaying(false);
     }
@@ -81,11 +195,20 @@ export default function PaymentPage({ code }: { code: string }) {
         cta="Đăng nhập"
       />
     );
-  } else if (!inv) {
+  } else if (loadError) {
+    body = (
+      <Notice
+        title="Không thể tải hóa đơn"
+        desc={loadError}
+        href="/lich-su-lich-hen"
+        cta="Về Lịch sử khám"
+      />
+    );
+  } else if (!inv || !mapped) {
     body = (
       <Notice
         title="Không tìm thấy hóa đơn"
-        desc="Phiên khám không tồn tại hoặc không thuộc tài khoản của bạn."
+        desc="Phiên khám chưa có hóa đơn mở hoặc không thuộc tài khoản của bạn."
         href="/lich-su-lich-hen"
         cta="Về Lịch sử khám"
       />
@@ -102,8 +225,7 @@ export default function PaymentPage({ code }: { code: string }) {
         <p className="mt-3 text-sm leading-relaxed text-slate-600">
           {done === "paid" ? (
             <>
-              Hóa đơn <b>#{inv.invoiceNo}</b> số tiền <b>{fmt(remaining)} VNĐ</b> đã được thanh
-              toán. Hóa đơn điện tử sẽ được gửi qua email &amp; SMS.
+              Hóa đơn <b>#{inv.invoiceNo}</b> đã được thanh toán hoàn tất qua SePay.
             </>
           ) : (
             <>
@@ -130,7 +252,7 @@ export default function PaymentPage({ code }: { code: string }) {
         </div>
       </div>
     );
-  } else if (!inv.basePending || paidList.includes(inv.code)) {
+  } else if (mapped.isPaid) {
     body = (
       <Notice
         title="Hóa đơn đã được thanh toán"
@@ -155,6 +277,7 @@ export default function PaymentPage({ code }: { code: string }) {
               remaining={remaining}
               paying={paying}
               error={error}
+              sepayQr={sepayQr}
               onPay={handlePay}
             />
           </div>

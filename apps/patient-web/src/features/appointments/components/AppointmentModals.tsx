@@ -384,7 +384,7 @@ function buildDays(now: Date) {
   const out: Date[] = [];
   const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   while (out.length < DAYS_AHEAD) {
-    if (d.getDay() !== 0 && d.getDay() !== 6) out.push(new Date(d));
+    out.push(new Date(d));
     d.setDate(d.getDate() + 1);
   }
   return out;
