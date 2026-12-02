@@ -129,7 +129,8 @@ export class ReceptionService {
     const status = query.tab ?? query.status;
     const searchTerm = query.search ?? query.q;
     const pageSize = query.pageSize ?? query.limit;
-    const dateStart = clinicDate(query.date);
+    const dateStr = query.date ?? clinicDateString();
+    const dateStart = new Date(`${dateStr}T00:00:00+07:00`);
     const dateEnd = new Date(dateStart.getTime() + 86400000);
     const now = getCurrentTime();
     const slotStartsAt =
@@ -157,7 +158,7 @@ export class ReceptionService {
     };
     const search = searchTerm?.trim();
     const searchIds = search
-      ? await this.findSearchAppointmentIds(search)
+      ? await this.findSearchAppointmentIds(search, dateStart, dateEnd)
       : undefined;
     const where: Prisma.AppointmentWhereInput = {
       status: { not: AppointmentStatus.CANCELLED },
@@ -165,6 +166,7 @@ export class ReceptionService {
       ...(search ? { id: { in: searchIds } } : {}),
     };
     const statsSessionWhere: Prisma.CareSessionWhereInput = {
+      status: { in: [...LISTED_SESSION_STATUSES] },
       appointmentSlot: {
         startsAt: { gte: dateStart, lt: dateEnd },
       },
@@ -255,7 +257,11 @@ export class ReceptionService {
     };
   }
 
-  private async findSearchAppointmentIds(search: string): Promise<string[]> {
+  private async findSearchAppointmentIds(
+    search: string,
+    dateStart: Date,
+    dateEnd: Date,
+  ): Promise<string[]> {
     const normalizedSearch = search
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
@@ -264,15 +270,22 @@ export class ReceptionService {
       .trim();
     const appointmentsTable = sqlTable(this.prisma.schemaName, 'appointments');
     const patientsTable = sqlTable(this.prisma.schemaName, 'patients');
+    const careSessionsTable = sqlTable(this.prisma.schemaName, 'care_sessions');
+    const slotsTable = sqlTable(this.prisma.schemaName, 'appointment_slots');
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`
-      SELECT a.id
+      SELECT DISTINCT a.id
       FROM ${appointmentsTable} a
       INNER JOIN ${patientsTable} p ON p.id = a.patient_id
-      WHERE translate(
-        lower(concat_ws(' ', a.appointment_code, p.patient_code, p.full_name, p.phone, p.national_id)),
-        ${ACCENTED_CHARACTERS},
-        ${UNACCENTED_CHARACTERS}
-      ) LIKE '%' || ${normalizedSearch} || '%'
+      INNER JOIN ${careSessionsTable} cs ON cs.appointment_id = a.id
+      INNER JOIN ${slotsTable} s ON s.id = cs.appointment_slot_id
+      WHERE s.starts_at >= ${dateStart}
+        AND s.starts_at < ${dateEnd}
+        AND translate(
+          lower(concat_ws(' ', a.appointment_code, p.patient_code, p.full_name, p.phone, p.national_id)),
+          ${ACCENTED_CHARACTERS},
+          ${UNACCENTED_CHARACTERS}
+        ) LIKE '%' || ${normalizedSearch} || '%'
+      LIMIT 200
     `;
     return rows.map(({ id }) => id);
   }
@@ -312,38 +325,7 @@ export class ReceptionService {
               throw new ConflictException('Appointment is already checked in');
             if (session.status !== CareSessionStatus.SCHEDULED)
               throw new ConflictException('Appointment cannot be checked in');
-            const queueDate = clinicDate();
-            const queueKey = `${session.specialtyId}:${clinicDateString(queueDate)}`;
-            await tx.$queryRaw<{ locked: string }[]>`
-            SELECT pg_advisory_xact_lock(
-              hashtext('RECEPTION_QUEUE'),
-              hashtext(${queueKey})
-            )::text AS locked
-          `;
-            const maximum = await tx.careSession.aggregate({
-              where: {
-                specialtyId: session.specialtyId,
-                queueDate,
-                queueNumber: { not: null },
-              },
-              _max: { queueNumber: true },
-            });
-            const queueNumber = (maximum._max.queueNumber ?? 0) + 1;
-            await tx.careSession.update({
-              where: { id: session.id },
-              data: {
-                status: CareSessionStatus.CHECKED_IN,
-                checkedInAt: getCurrentTime(),
-                checkedInBy: user.id,
-                queueDate,
-                queueNumber,
-                queuePosition: queueNumber,
-                priorityType:
-                  session.appointmentSlot.startsAt < getCurrentTime()
-                    ? CareSessionPriorityType.APPOINTMENT_LATE
-                    : CareSessionPriorityType.APPOINTMENT_ON_TIME,
-              },
-            });
+            await this.allocateQueue(tx, appointment.id, user.id);
           },
           { isolationLevel: 'Serializable' },
         );
@@ -489,10 +471,11 @@ export class ReceptionService {
   }
 
   async walkInSlots(query: ReceptionAppointmentsQueryDto) {
-    const date = query.date ?? clinicDateString();
+    const dateFrom = query.dateFrom ?? query.date ?? clinicDateString();
+    const dateTo = query.dateTo ?? query.date ?? dateFrom;
     const result = await this.schedules.availability({
-      dateFrom: date,
-      dateTo: date,
+      dateFrom,
+      dateTo,
       doctorId: query.doctorId,
       specialtyId: query.specialtyId,
       page: query.page,
@@ -502,77 +485,120 @@ export class ReceptionService {
   }
 
   async walkIn(input: WalkInDto, user: CurrentUserDto) {
-    const availability = await this.walkInSlots({
-      date: undefined,
-      doctorId: input.doctorId,
-      specialtyId: input.specialtyId,
-      page: 1,
-      limit: 10000,
-    });
-    if (!availability.items.some((slot) => slot.id === input.appointmentSlotId))
-      throw new ConflictException('Appointment slot is no longer available');
-    let appointmentId: string;
-    try {
-      appointmentId = await this.prisma.$transaction(
-        async (tx) => {
-          const slot = await tx.appointmentSlot.findUnique({
-            where: { id: input.appointmentSlotId },
-            include: {
-              careSessions: {
-                where: {
-                  status: {
-                    notIn: [
-                      CareSessionStatus.CANCELLED,
-                      CareSessionStatus.NO_SHOW,
-                    ],
+    let appointmentId = '';
+    const maxAttempts = 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        appointmentId = await this.prisma.$transaction(
+          async (tx) => {
+            const slot = await tx.appointmentSlot.findUnique({
+              where: { id: input.appointmentSlotId },
+              include: {
+                careSessions: {
+                  where: {
+                    status: {
+                      notIn: [
+                        CareSessionStatus.CANCELLED,
+                        CareSessionStatus.NO_SHOW,
+                      ],
+                    },
+                  },
+                  select: { id: true },
+                },
+                doctorSchedule: {
+                  include: {
+                    doctor: {
+                      include: {
+                        specialty: { select: { isActive: true } },
+                        user: { select: { status: true, deletedAt: true } },
+                      },
+                    },
                   },
                 },
-                select: { id: true },
               },
-              doctorSchedule: { include: { doctor: true } },
-            },
-          });
-          if (
-            !slot ||
-            slot.isBlocked ||
-            slot.doctorSchedule.status !== DoctorScheduleStatus.PUBLISHED ||
-            slot.doctorSchedule.doctor.id !== input.doctorId ||
-            slot.doctorSchedule.doctor.specialtyId !== input.specialtyId ||
-            slot.careSessions.length
-          )
-            throw new ConflictException(
-              'Appointment slot is no longer available',
-            );
-          const patient = await this.resolvePatient(tx, input);
-          const appointment = await tx.appointment.create({
-            data: {
-              appointmentCode: this.appointmentCode(),
-              patientId: patient.id,
-              bookingSource: AppointmentBookingSource.WALK_IN,
-              status: AppointmentStatus.CONFIRMED,
-              createdBy: user.id,
-              reason: input.reason,
-              careSessions: {
-                create: {
-                  appointmentSlotId: slot.id,
-                  specialtyId: input.specialtyId,
-                  status: CareSessionStatus.SCHEDULED,
+            });
+            const now = getCurrentTime();
+            if (
+              !slot ||
+              slot.isBlocked ||
+              slot.endsAt <= now ||
+              slot.doctorSchedule.status !== DoctorScheduleStatus.PUBLISHED ||
+              !slot.doctorSchedule.doctor.isActive ||
+              !slot.doctorSchedule.doctor.specialty.isActive ||
+              slot.doctorSchedule.doctor.user.status !== UserStatus.ACTIVE ||
+              slot.doctorSchedule.doctor.user.deletedAt !== null ||
+              slot.doctorSchedule.doctor.id !== input.doctorId ||
+              slot.doctorSchedule.doctor.specialtyId !== input.specialtyId ||
+              slot.careSessions.length
+            )
+              throw new ConflictException(
+                'Appointment slot is no longer available',
+              );
+            const conflictingLeave = await tx.leaveRequest.count({
+              where: {
+                doctorId: input.doctorId,
+                status: { in: ['RESOLVING', 'APPROVED'] },
+                startsAt: { lt: slot.endsAt },
+                endsAt: { gt: slot.startsAt },
+              },
+            });
+            if (conflictingLeave > 0)
+              throw new ConflictException(
+                'Appointment slot is blocked by a leave request',
+              );
+            if (
+              input.checkIn &&
+              clinicDateString(slot.startsAt) !== clinicDateString(now)
+            )
+              throw new ConflictException(
+                'Chỉ có thể check-in ngay cho lịch khám trong ngày hôm nay.',
+              );
+            const patient = await this.resolvePatient(tx, input);
+            const appointment = await tx.appointment.create({
+              data: {
+                appointmentCode: this.appointmentCode(),
+                patientId: patient.id,
+                bookingSource: AppointmentBookingSource.WALK_IN,
+                status: AppointmentStatus.CONFIRMED,
+                createdBy: user.id,
+                reason: input.reason,
+                careSessions: {
+                  create: {
+                    appointmentSlotId: slot.id,
+                    specialtyId: input.specialtyId,
+                    status: CareSessionStatus.SCHEDULED,
+                  },
                 },
               },
-            },
-            select: { id: true },
-          });
-          if (input.checkIn) {
-            await this.allocateQueue(tx, appointment.id, user.id);
-          }
-          return appointment.id;
-        },
-        { isolationLevel: 'Serializable' },
-      );
-    } catch (error) {
-      if (this.isUniqueConstraintError(error))
-        throw new ConflictException('Appointment slot is no longer available');
-      throw error;
+              select: { id: true },
+            });
+            if (input.checkIn) {
+              await this.allocateQueue(
+                tx,
+                appointment.id,
+                user.id,
+                CareSessionPriorityType.WALK_IN,
+              );
+            }
+            return appointment.id;
+          },
+          { isolationLevel: 'Serializable' },
+        );
+        break;
+      } catch (error) {
+        if (this.isSerializationOnlyError(error) && attempt < maxAttempts) {
+          continue;
+        }
+        if (this.isUniqueConstraintError(error)) {
+          throw new ConflictException(this.uniqueConstraintMessage(error));
+        }
+        if (this.isSerializationOnlyError(error)) {
+          throw new ConflictException(
+            'Queue number is already in use. Please reload and try again.',
+          );
+        }
+        throw error;
+      }
     }
     return this.getAppointment(appointmentId);
   }
@@ -678,12 +704,14 @@ export class ReceptionService {
     tx: Prisma.TransactionClient,
     appointmentId: string,
     userId: string,
+    priorityType?: CareSessionPriorityType,
   ) {
     const session = await tx.careSession.findFirst({
       where: { appointmentId },
       include: { appointmentSlot: true },
     });
     if (!session) throw new NotFoundException('Appointment session not found');
+    const now = getCurrentTime();
     const queueDate = clinicDate();
     const queueKey = `${session.specialtyId}:${clinicDateString(queueDate)}`;
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('RECEPTION_QUEUE'), hashtext(${queueKey}))`;
@@ -700,15 +728,16 @@ export class ReceptionService {
       where: { id: session.id },
       data: {
         status: CareSessionStatus.CHECKED_IN,
-        checkedInAt: getCurrentTime(),
+        checkedInAt: now,
         checkedInBy: userId,
         queueDate,
         queueNumber,
         queuePosition: queueNumber,
         priorityType:
-          session.appointmentSlot.startsAt < getCurrentTime()
+          priorityType ??
+          (session.appointmentSlot.startsAt < now
             ? CareSessionPriorityType.APPOINTMENT_LATE
-            : CareSessionPriorityType.APPOINTMENT_ON_TIME,
+            : CareSessionPriorityType.APPOINTMENT_ON_TIME),
       },
     });
   }
@@ -740,6 +769,25 @@ export class ReceptionService {
       error instanceof Error &&
       'code' in error &&
       (error as { code?: string }).code === 'P2002'
+    );
+  }
+
+  private uniqueConstraintMessage(error: unknown): string {
+    const meta = (error as { meta?: { target?: unknown } })?.meta;
+    const target = Array.isArray(meta?.target)
+      ? meta.target.join(',')
+      : String(meta?.target ?? '');
+    if (/phone|national_id|nationalId|email/i.test(target)) {
+      return 'Thông tin bệnh nhân (SĐT/CCCD) đã tồn tại trong hệ thống.';
+    }
+    return 'Appointment slot is no longer available';
+  }
+
+  private isSerializationOnlyError(error: unknown) {
+    return (
+      error instanceof Error &&
+      'code' in error &&
+      (error as { code?: string }).code === 'P2034'
     );
   }
 

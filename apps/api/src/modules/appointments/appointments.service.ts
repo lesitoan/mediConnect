@@ -77,6 +77,7 @@ export class AppointmentsService {
               bookingSource: AppointmentBookingSource.PATIENT,
               status: AppointmentStatus.CONFIRMED,
               createdBy: user.id,
+              reason: input.reason?.trim() || null,
             },
             client,
           );
@@ -169,7 +170,10 @@ export class AppointmentsService {
 
         await this.repository.updateCareSession(
           session.id,
-          { appointmentSlotId: newSlot.id },
+          {
+            appointmentSlotId: newSlot.id,
+            specialtyId: newSlot.doctorSchedule.doctor.specialtyId,
+          },
           client,
         );
         return this.repository.updateAppointment(
@@ -200,7 +204,7 @@ export class AppointmentsService {
       await client.careSession.updateMany({
         where: {
           appointmentId: id,
-          status: { in: [...ACTIVE_SLOT_SESSION_STATUSES] },
+          status: CareSessionStatus.SCHEDULED,
         },
         data: { status: CareSessionStatus.CANCELLED },
       });
@@ -271,26 +275,11 @@ export class AppointmentsService {
       appointmentSlot?: { startsAt: Date } | null;
     }>;
   }) {
-    if (appointment.status !== AppointmentStatus.CONFIRMED)
-      throw new ConflictException('Appointment cannot be changed');
     if (appointment.rescheduleCount >= MAX_RESCHEDULE_COUNT)
       throw new ConflictException(
         'Appointment has reached the reschedule limit',
       );
-    const session = appointment.careSessions[0];
-    if (!session?.appointmentSlot)
-      throw new ConflictException('Appointment slot not found');
-    if (!ACTIVE_SLOT_SESSION_STATUSES.includes(session.status as never))
-      throw new ConflictException(
-        'Appointment cannot be changed in its current state',
-      );
-    if (
-      session.appointmentSlot.startsAt.getTime() - Date.now() <
-      APPOINTMENT_CHANGE_CUTOFF_HOURS * 3600000
-    )
-      throw new ConflictException(
-        'Appointment can only be changed at least 2 hours before examination',
-      );
+    this.assertChangeableAppointment(appointment, 'changed');
   }
 
   private assertCancellableAppointment(appointment: {
@@ -300,21 +289,34 @@ export class AppointmentsService {
       appointmentSlot?: { startsAt: Date } | null;
     }>;
   }) {
+    this.assertChangeableAppointment(appointment, 'cancelled');
+  }
+
+  private assertChangeableAppointment(
+    appointment: {
+      status: AppointmentStatus;
+      careSessions: Array<{
+        status: CareSessionStatus;
+        appointmentSlot?: { startsAt: Date } | null;
+      }>;
+    },
+    action: 'changed' | 'cancelled',
+  ) {
     if (appointment.status !== AppointmentStatus.CONFIRMED)
-      throw new ConflictException('Appointment cannot be cancelled');
+      throw new ConflictException(`Appointment cannot be ${action}`);
     const session = appointment.careSessions[0];
     if (!session?.appointmentSlot)
       throw new ConflictException('Appointment slot not found');
-    if (!ACTIVE_SLOT_SESSION_STATUSES.includes(session.status as never))
+    if (session.status !== CareSessionStatus.SCHEDULED)
       throw new ConflictException(
-        'Appointment cannot be cancelled in its current state',
+        `Appointment cannot be ${action} in its current state`,
       );
     if (
       session.appointmentSlot.startsAt.getTime() - Date.now() <
       APPOINTMENT_CHANGE_CUTOFF_HOURS * 3600000
     )
       throw new ConflictException(
-        'Appointment can only be cancelled at least 2 hours before examination',
+        `Appointment can only be ${action} at least 2 hours before examination`,
       );
   }
 

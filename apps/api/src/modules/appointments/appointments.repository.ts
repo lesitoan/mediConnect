@@ -5,6 +5,11 @@ import { PrismaService } from '../database/services/prisma.service';
 
 type DatabaseClient = PrismaService | Prisma.TransactionClient;
 
+const DOCTOR_PUBLIC_INCLUDE = {
+  user: { select: { id: true, fullName: true } },
+  specialty: true,
+} as const;
+
 const APPOINTMENT_INCLUDE = {
   patient: {
     select: {
@@ -34,7 +39,7 @@ const APPOINTMENT_INCLUDE = {
       appointmentSlot: {
         include: {
           doctorSchedule: {
-            include: { doctor: { include: { user: true, specialty: true } } },
+            include: { doctor: { include: DOCTOR_PUBLIC_INCLUDE } },
           },
         },
       },
@@ -74,7 +79,7 @@ export class AppointmentsRepository {
           select: { id: true },
         },
         doctorSchedule: {
-          include: { doctor: { include: { user: true, specialty: true } } },
+          include: { doctor: { include: DOCTOR_PUBLIC_INCLUDE } },
         },
       },
     });

@@ -29,6 +29,16 @@ export class ReceptionAppointmentsQueryDto {
   @IsDateString()
   date?: string;
 
+  @ApiPropertyOptional({ example: '2026-10-31' })
+  @IsOptional()
+  @IsDateString()
+  dateFrom?: string;
+
+  @ApiPropertyOptional({ example: '2026-11-06' })
+  @IsOptional()
+  @IsDateString()
+  dateTo?: string;
+
   @ApiPropertyOptional({ enum: ReceptionAppointmentStatus })
   @IsOptional()
   @IsEnum(ReceptionAppointmentStatus)
