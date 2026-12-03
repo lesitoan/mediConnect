@@ -1,3 +1,4 @@
+import { AutoTrim } from '../../../../common/decorators/auto-trim.decorator';
 import {
   IsDateString,
   IsEnum,
@@ -17,6 +18,7 @@ export class CreateLeaveRequestDto {
   @IsDateString()
   endsAt: string;
 
+  @AutoTrim()
   @IsString()
   @MinLength(1)
   @MaxLength(2000)

@@ -18,6 +18,7 @@ import {
 import { PrismaService } from '../database/services/prisma.service';
 import { clinicDate, clinicDateString } from '../../common/utils/clinic-date';
 import { getCurrentTime } from '../../common/utils/e2e-clock';
+import { normalizePhone } from '../../common/utils/normalize-phone';
 import { sqlTable } from '../database/utils/sql-table';
 import type { CurrentUserDto } from '../users/dto/responses/current-user.dto';
 import { RoleEnum } from '../users/constants/roles.constant';
@@ -445,11 +446,23 @@ export class ReceptionService {
   async searchPatients(query: string) {
     const term = query.trim();
     if (!term) return { items: [], total: 0 };
+    const normalized = normalizePhone(term);
+    const phoneTerms = Array.from(
+      new Set(
+        [
+          term,
+          typeof normalized === 'string' ? normalized : null,
+          typeof normalized === 'string' && normalized.startsWith('+84')
+            ? `0${normalized.slice(3)}`
+            : null,
+        ].filter((value): value is string => Boolean(value)),
+      ),
+    );
     const items = await this.prisma.patient.findMany({
       where: {
         OR: [
           { fullName: { contains: term, mode: 'insensitive' } },
-          { phone: { contains: term } },
+          ...phoneTerms.map((phone) => ({ phone: { contains: phone } })),
           { patientCode: { contains: term, mode: 'insensitive' } },
           { nationalId: { contains: term } },
         ],
@@ -480,7 +493,8 @@ export class ReceptionService {
       specialtyId: query.specialtyId,
       page: query.page,
       limit: query.limit,
-    });
+      walkIn: true,
+    } as Parameters<SchedulesService['availability']>[0]);
     return result;
   }
 
@@ -539,7 +553,7 @@ export class ReceptionService {
                 doctorId: input.doctorId,
                 status: { in: ['RESOLVING', 'APPROVED'] },
                 startsAt: { lt: slot.endsAt },
-                endsAt: { gt: slot.startsAt },
+                OR: [{ endsAt: null }, { endsAt: { gt: slot.startsAt } }],
               },
             });
             if (conflictingLeave > 0)
@@ -553,7 +567,35 @@ export class ReceptionService {
               throw new ConflictException(
                 'Chỉ có thể check-in ngay cho lịch khám trong ngày hôm nay.',
               );
+            if (this.isAfterWalkInCutoff(slot.startsAt, now)) {
+              throw new ConflictException(
+                'Đã quá giờ chốt tiếp nhận trực tiếp cho ca khám này.',
+              );
+            }
             const patient = await this.resolvePatient(tx, input);
+            const overlapping = await tx.careSession.count({
+              where: {
+                appointment: {
+                  patientId: patient.id,
+                  status: AppointmentStatus.CONFIRMED,
+                },
+                status: {
+                  notIn: [
+                    CareSessionStatus.CANCELLED,
+                    CareSessionStatus.NO_SHOW,
+                  ],
+                },
+                appointmentSlot: {
+                  startsAt: { lt: slot.endsAt },
+                  endsAt: { gt: slot.startsAt },
+                },
+              },
+            });
+            if (overlapping > 0) {
+              throw new ConflictException(
+                'Patient already has an overlapping appointment',
+              );
+            }
             const appointment = await tx.appointment.create({
               data: {
                 appointmentCode: this.appointmentCode(),
@@ -657,6 +699,28 @@ export class ReceptionService {
     };
   }
 
+  private isAfterWalkInCutoff(slotStartsAt: Date, now: Date): boolean {
+    if (clinicDateString(slotStartsAt) !== clinicDateString(now)) return false;
+    const toClinicMinutes = (date: Date) => {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).formatToParts(date);
+      const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? 0);
+      const minute = Number(
+        parts.find((p) => p.type === 'minute')?.value ?? 0,
+      );
+      return hour * 60 + minute;
+    };
+    const slotMinutes = toClinicMinutes(slotStartsAt);
+    const nowMinutes = toClinicMinutes(now);
+    return slotMinutes < 12 * 60
+      ? nowMinutes > 11 * 60 + 30
+      : nowMinutes > 17 * 60 + 30;
+  }
+
   private async resolvePatient(tx: Prisma.TransactionClient, input: WalkInDto) {
     if (input.patientId) {
       const patient = await tx.patient.findUnique({
@@ -665,8 +729,21 @@ export class ReceptionService {
       if (!patient) throw new NotFoundException('Patient not found');
       return patient;
     }
+    const normalizedPhone = normalizePhone(input.phone);
+    const phone =
+      typeof normalizedPhone === 'string' ? normalizedPhone : input.phone;
+    const phoneCandidates = Array.from(
+      new Set(
+        [
+          phone,
+          typeof phone === 'string' && phone.startsWith('+84')
+            ? `0${phone.slice(3)}`
+            : null,
+        ].filter((value): value is string => Boolean(value)),
+      ),
+    );
     const existing = await tx.patient.findFirst({
-      where: { phone: input.phone },
+      where: { phone: { in: phoneCandidates } },
     });
     if (existing) return existing;
     const role = await tx.role.findUnique({
@@ -678,14 +755,14 @@ export class ReceptionService {
     const user = await tx.user.create({
       data: {
         fullName: input.fullName!,
-        phone: input.phone,
+        phone,
         status: UserStatus.ACTIVE,
         roleId: role.id,
         patient: {
           create: {
             patientCode: `MC-${randomBytes(8).toString('hex').toUpperCase()}`,
             fullName: input.fullName!,
-            phone: input.phone,
+            phone,
             dateOfBirth: birthDate,
             gender: input.gender as PatientGender,
             nationalId: input.nationalId,
@@ -714,7 +791,7 @@ export class ReceptionService {
     const now = getCurrentTime();
     const queueDate = clinicDate();
     const queueKey = `${session.specialtyId}:${clinicDateString(queueDate)}`;
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('RECEPTION_QUEUE'), hashtext(${queueKey}))`;
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('RECEPTION_QUEUE'), hashtext(${queueKey}))::text`;
     const maximum = await tx.careSession.aggregate({
       where: {
         specialtyId: session.specialtyId,
