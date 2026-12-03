@@ -15,10 +15,12 @@ describe('Work schedule matrix', () => {
     findApprovedLeaveRequests: jest.fn(),
     findWorkSchedules: jest.fn(),
     findBookedAppointmentSlots: jest.fn(),
+    findDoctorSchedulesForMatrix: jest.fn(),
   };
   const service = new SchedulesService(
     repository as unknown as SchedulesRepository,
     {} as AuditLogsService,
+    {} as never,
   );
   const query = { from: '2026-11-15', to: '2026-11-21' };
   const doctor = (id: string) => ({
@@ -59,6 +61,7 @@ describe('Work schedule matrix', () => {
       schedule('b'),
     ]);
     repository.findBookedAppointmentSlots.mockResolvedValue([]);
+    repository.findDoctorSchedulesForMatrix.mockResolvedValue([]);
   });
 
   it('counts booked slots by doctor and shift boundaries in clinic time', async () => {
@@ -86,7 +89,7 @@ describe('Work schedule matrix', () => {
     expect(result.dates).toHaveLength(7);
     expect(result.dates[0]).toBe('2026-11-15');
     expect(result.dates[6]).toBe('2026-11-21');
-    expect(result.staff[0].shifts).toEqual([
+    expect(result.staff[0].shifts.filter((shift) => shift.date === '2026-11-16')).toEqual([
       expect.objectContaining({
         date: '2026-11-16',
         key: 'MORNING',
@@ -98,10 +101,11 @@ describe('Work schedule matrix', () => {
       expect.objectContaining({
         key: 'AFTERNOON',
         slotCount: 1,
+        slotCapacity: 10,
         status: 'ABSENT',
       }),
     ]);
-    expect(result.staff[1].shifts[0].slotCount).toBe(1);
+    expect(result.staff[1].shifts[2].slotCount).toBe(1);
     expect(repository.findBookedAppointmentSlots).toHaveBeenCalledTimes(1);
     expect(repository.findBookedAppointmentSlots).toHaveBeenCalledWith(
       ['doctor-a', 'doctor-b'],
@@ -124,7 +128,7 @@ describe('Work schedule matrix', () => {
 
     const result = await service.getWorkScheduleMatrix(query);
 
-    expect(result.staff.flatMap((user) => user.shifts)).toHaveLength(804);
+    expect(result.staff.flatMap((user) => user.shifts)).toHaveLength(938);
     expect(repository.findBookedAppointmentSlots).toHaveBeenCalledTimes(1);
   });
 
@@ -135,7 +139,28 @@ describe('Work schedule matrix', () => {
       ),
     );
     const result = await service.getWorkScheduleMatrix(query);
-    expect(result.staff[0].shifts[0].slotCount).toBe(8);
+    expect(result.staff[0].shifts[2].slotCount).toBe(8);
+  });
+
+  it('shows two daily doctor shifts without admin work schedules', async () => {
+    repository.findWorkSchedules.mockResolvedValue([]);
+    const result = await service.getWorkScheduleMatrix(query);
+    expect(result.staff[0].shifts).toHaveLength(14);
+    expect(result.staff[0].shifts.slice(0, 2)).toEqual([
+      expect.objectContaining({ date: '2026-11-15', slotCapacity: 8 }),
+      expect.objectContaining({ date: '2026-11-15', slotCapacity: 10 }),
+    ]);
+  });
+
+  it('hides cancelled and draft shifts and keeps absent shifts visible as absent', async () => {
+    repository.findDoctorSchedulesForMatrix.mockResolvedValue([
+      { doctorId: 'doctor-a', startsAt: new Date('2026-11-15T08:00:00+07:00'), endsAt: new Date('2026-11-15T12:00:00+07:00'), status: 'CANCELLED' },
+      { doctorId: 'doctor-a', startsAt: new Date('2026-11-15T13:00:00+07:00'), endsAt: new Date('2026-11-15T18:00:00+07:00'), status: 'DRAFT' },
+      { doctorId: 'doctor-a', startsAt: new Date('2026-11-16T08:00:00+07:00'), endsAt: new Date('2026-11-16T12:00:00+07:00'), status: 'ABSENT' },
+    ]);
+    const result = await service.getWorkScheduleMatrix(query);
+    expect(result.staff[0].shifts).toHaveLength(12);
+    expect(result.staff[0].shifts[0]).toMatchObject({ date: '2026-11-16', status: 'ABSENT' });
   });
 
   it('keeps receptionist shifts at zero capacity', async () => {
@@ -214,6 +239,7 @@ describe('Work schedule recurring overlap', () => {
     const service = new SchedulesService(
       repository as unknown as SchedulesRepository,
       { record: jest.fn() } as unknown as AuditLogsService,
+      {} as never,
     );
     return { service, repository };
   }
@@ -235,8 +261,9 @@ describe('Work schedule recurring overlap', () => {
     expect(repository.findOverlappingWorkSchedules).toHaveBeenCalledWith(
       activeDoctor.id,
       2,
-      new Date('2026-06-01T00:00:00+07:00'),
+      new Date('2026-06-01T00:00:00.000Z'),
       null,
+      expect.anything(),
     );
     expect(repository.createWorkSchedule).toHaveBeenCalledTimes(1);
   });
@@ -263,5 +290,56 @@ describe('Work schedule recurring overlap', () => {
       ),
     ).rejects.toThrow(ConflictException);
     expect(repository.createWorkSchedule).not.toHaveBeenCalled();
+  });
+});
+
+describe('Public availability safety invariants', () => {
+  beforeEach(() =>
+    jest.useFakeTimers().setSystemTime(new Date('2026-11-10T08:00:00+07:00')),
+  );
+  afterEach(() => jest.useRealTimers());
+
+  it('never flips CANCELLED or DRAFT doctor schedules back to PUBLISHED and skips auto-creating far-future years', async () => {
+    const scheduleUpdate = jest.fn();
+    const createDoctorSchedule = jest.fn();
+    const tx = {
+      doctorSchedule: { update: scheduleUpdate },
+    };
+    const repository = {
+      findActiveDoctors: jest
+        .fn()
+        .mockResolvedValue([{ id: 'doc-1', userId: 'user-doc-1' }]),
+      lockDoctorScheduleMaterialization: jest.fn().mockResolvedValue(undefined),
+      findDoctorSchedule: jest.fn().mockResolvedValue({
+        id: 'ds-cancelled',
+        status: 'CANCELLED',
+      }),
+      createDoctorSchedule,
+      findDoctorSlotStarts: jest.fn().mockResolvedValue([]),
+      createAppointmentSlots: jest.fn(),
+      findAvailability: jest.fn().mockResolvedValue({ total: 0, items: [] }),
+      transaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) =>
+        fn(tx),
+      ),
+    };
+    const service = new SchedulesService(
+      repository as unknown as SchedulesRepository,
+      {} as AuditLogsService,
+      {} as never,
+    );
+
+    await service.availability({
+      dateFrom: '2026-11-11',
+      dateTo: '2026-11-12',
+    } as never);
+    expect(scheduleUpdate).not.toHaveBeenCalled();
+    expect(createDoctorSchedule).not.toHaveBeenCalled();
+
+    repository.findActiveDoctors.mockClear();
+    await service.availability({
+      dateFrom: '2099-01-01',
+      dateTo: '2099-01-05',
+    } as never);
+    expect(repository.findActiveDoctors).not.toHaveBeenCalled();
   });
 });

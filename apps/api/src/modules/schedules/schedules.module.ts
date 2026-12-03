@@ -14,9 +14,10 @@ import { SchedulesRepository } from './schedules.repository';
 import { SchedulesService } from './schedules.service';
 import { PublicSchedulesController } from './public-schedules.controller';
 import { PatientScheduleExceptionsController } from './patient-schedule-exceptions.controller';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
-  imports: [DatabaseModule, AuditLogsModule],
+  imports: [DatabaseModule, AuditLogsModule, NotificationsModule],
   controllers: [
     PublicSchedulesController,
     AdminSchedulesController,

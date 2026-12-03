@@ -1,5 +1,7 @@
 import { Transform, Type } from 'class-transformer';
+import { normalizePhone } from '../../../common/utils/normalize-phone';
 import {
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsInt,
@@ -149,11 +151,7 @@ export class WalkInDto {
   @IsString()
   @IsNotEmpty()
   @Matches(/^(0|\+84)(3|5|7|8|9)\d{8}$/)
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' && value.startsWith('+84')
-      ? `0${value.slice(3)}`
-      : value,
-  )
+  @Transform(({ value }: { value: unknown }) => normalizePhone(value))
   phone?: string;
 
   @ApiPropertyOptional({ enum: ['MALE', 'FEMALE', 'OTHER'] })
@@ -201,5 +199,6 @@ export class WalkInDto {
 
   @ApiPropertyOptional({ default: false })
   @IsOptional()
+  @IsBoolean()
   checkIn = false;
 }
