@@ -12,6 +12,7 @@ import { createClient } from 'redis';
 export class RedisService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
   private readonly client: ReturnType<typeof createClient>;
+  private hasConnected = false;
 
   constructor(private readonly config: ConfigService) {
     this.client = createClient({
@@ -20,7 +21,9 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       socket: {
         connectTimeout: config.getOrThrow<number>('redis.connectTimeoutMs'),
         reconnectStrategy: (retries) =>
-          retries < 3 ? 100 * (retries + 1) : false,
+          retries < 3 || this.hasConnected
+            ? Math.min(100 * (retries + 1), 3000)
+            : false,
       },
     });
     this.client.on('error', () =>
@@ -31,6 +34,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   async onModuleInit(): Promise<void> {
     try {
       await this.client.connect();
+      this.hasConnected = true;
     } catch {
       throw new ServiceUnavailableException('Redis connection unavailable');
     }
