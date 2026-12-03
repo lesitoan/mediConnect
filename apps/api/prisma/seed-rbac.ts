@@ -23,6 +23,14 @@ export const RBAC_PERMISSIONS: Record<
   PermissionEnum,
   { description: string; roles: readonly RoleEnum[] }
 > = {
+  [PermissionEnum.DIAGNOSTIC_RESULTS_READ]: {
+    description: 'Đọc kết quả cận lâm sàng trong phạm vi được phân công.',
+    roles: [RoleEnum.ADMIN, RoleEnum.DOCTOR],
+  },
+  [PermissionEnum.DIAGNOSTIC_RESULTS_WRITE]: {
+    description: 'Xử lý kết quả cận lâm sàng trong phạm vi được phân công.',
+    roles: [RoleEnum.ADMIN, RoleEnum.DOCTOR],
+  },
   [PermissionEnum.USERS_READ_ME]: {
     description: 'Xem thông tin tài khoản của chính mình.',
     roles: ALL_ROLES,
