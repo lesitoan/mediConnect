@@ -44,7 +44,7 @@ type InvoiceSummary = {
 export class InvoiceQueriesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private billingSql() {
+  private billingSql(invoiceIds?: string[]) {
     return Prisma.sql`
       WITH ledger AS (
         SELECT invoice_id,
@@ -53,6 +53,7 @@ export class InvoiceQueriesService {
           BOOL_OR(status = 'PENDING_RECONCILIATION') AS pending
         FROM ${sqlTable(this.prisma.schemaName, 'payment_transactions')}
         WHERE invoice_id IS NOT NULL
+          ${invoiceIds ? Prisma.sql`AND invoice_id IN (${Prisma.join(invoiceIds.map((id) => Prisma.sql`${id}::uuid`))})` : Prisma.empty}
         GROUP BY invoice_id
       ), balances AS (
         SELECT i.*, a.appointment_code, a.patient_id,
@@ -65,6 +66,7 @@ export class InvoiceQueriesService {
         JOIN ${sqlTable(this.prisma.schemaName, 'appointments')} a ON a.id = i.appointment_id
         JOIN ${sqlTable(this.prisma.schemaName, 'patients')} p ON p.id = a.patient_id
         LEFT JOIN ledger l ON l.invoice_id = i.id
+        ${invoiceIds ? Prisma.sql`WHERE i.id IN (${Prisma.join(invoiceIds.map((id) => Prisma.sql`${id}::uuid`))})` : Prisma.empty}
       ), billing AS (
         SELECT balances.*,
           CASE
@@ -153,7 +155,7 @@ export class InvoiceQueriesService {
     return this.prisma.$transaction(
       async (tx) => {
         const [invoice] = await tx.$queryRaw<InvoiceSummary[]>(Prisma.sql`
-        ${this.billingSql()} ${this.selectSql()} WHERE id = ${id}::uuid
+        ${this.billingSql([id])} ${this.selectSql()} WHERE id = ${id}::uuid
       `);
         if (!invoice) throw new NotFoundException('Invoice not found');
         const transactions = await tx.paymentTransaction.findMany({
@@ -186,9 +188,17 @@ export class InvoiceQueriesService {
 
   async summary(tx: Prisma.TransactionClient, id: string) {
     const [invoice] = await tx.$queryRaw<InvoiceSummary[]>(Prisma.sql`
-      ${this.billingSql()} ${this.selectSql()} WHERE id = ${id}::uuid
+      ${this.billingSql([id])} ${this.selectSql()} WHERE id = ${id}::uuid
     `);
     if (!invoice) throw new NotFoundException('Invoice not found');
     return invoice;
+  }
+
+  async summaries(tx: Prisma.TransactionClient, ids: string[]) {
+    if (!ids.length) return [];
+    return tx.$queryRaw<InvoiceSummary[]>(Prisma.sql`
+      ${this.billingSql(ids)} ${this.selectSql()}
+      WHERE id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
+    `);
   }
 }
