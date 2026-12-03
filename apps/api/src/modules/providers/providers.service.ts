@@ -130,9 +130,11 @@ export class ProvidersService {
       }),
       this.prisma.doctor.count({ where }),
     ]);
+    const ratings = await this.ratings(items.map((doctor) => doctor.id));
     return {
       items: items.map(({ leaveRequests, ...doctor }) => ({
         ...doctor,
+        ...(ratings.get(doctor.id) ?? { averageRating: null, reviewCount: 0 }),
         isActive: doctor.isActive && leaveRequests.length === 0,
         isPaused: leaveRequests.length > 0,
       })),
@@ -140,10 +142,33 @@ export class ProvidersService {
     };
   }
 
+  private async ratings(
+    ids: string[],
+    db: Pick<Prisma.TransactionClient, '$queryRaw'> = this.prisma,
+  ) {
+    if (!ids.length)
+      return new Map<string, { averageRating: number; reviewCount: number }>();
+    const rows = await db.$queryRaw<
+      { doctorId: string; averageRating: number; reviewCount: number }[]
+    >(Prisma.sql`
+      SELECT ds.doctor_id AS "doctorId", AVG(r.doctor_rating)::float8 AS "averageRating",
+        COUNT(*)::int AS "reviewCount"
+      FROM ${sqlTable(this.prisma.schemaName, 'reviews')} r
+      JOIN ${sqlTable(this.prisma.schemaName, 'consultations')} c ON c.id = r.consultation_id
+      JOIN ${sqlTable(this.prisma.schemaName, 'care_sessions')} cs ON cs.id = c.care_session_id
+      JOIN ${sqlTable(this.prisma.schemaName, 'appointment_slots')} s ON s.id = cs.appointment_slot_id
+      JOIN ${sqlTable(this.prisma.schemaName, 'doctor_schedules')} ds ON ds.id = s.doctor_schedule_id
+      WHERE ds.doctor_id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
+        AND cs.status = 'COMPLETED' AND c.locked_at IS NOT NULL
+      GROUP BY ds.doctor_id
+    `);
+    return new Map(rows.map(({ doctorId, ...rating }) => [doctorId, rating]));
+  }
+
   async get(
     id: string,
     isAdmin: boolean,
-    db: Pick<Prisma.TransactionClient, 'doctor'> = this.prisma,
+    db: Pick<Prisma.TransactionClient, 'doctor' | '$queryRaw'> = this.prisma,
   ) {
     const now = new Date();
     const activePause = activePauseAt(now);
@@ -168,8 +193,10 @@ export class ProvidersService {
     });
     if (!doctor) throw new NotFoundException('Doctor not found');
     const { leaveRequests, ...profile } = doctor;
+    const ratings = await this.ratings([id], db);
     return {
       ...profile,
+      ...(ratings.get(id) ?? { averageRating: null, reviewCount: 0 }),
       isActive: profile.isActive && leaveRequests.length === 0,
       isPaused: leaveRequests.length > 0,
     };
