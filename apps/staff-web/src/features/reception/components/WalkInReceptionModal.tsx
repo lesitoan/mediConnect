@@ -139,15 +139,17 @@ export function WalkInReceptionModal({
   const selectedSpecialty = specialties.find(({ id }) => id === specialtyId);
   const selectedProvider = providers.find(({ id }) => id === doctorId);
   const selectedSlot = slots.find(({ id }) => id === selectedSlotId);
+  const todayClinicDate = clinicToday();
+  const isTodaySelected = date === todayClinicDate;
   const maximumDate = useMemo(() => {
-    const value = new Date(`${clinicToday()}T00:00:00+07:00`);
-    value.setDate(value.getDate() + 31);
+    const startMs = new Date(`${clinicToday()}T00:00:00+07:00`).getTime();
+    const endDate = new Date(startMs + 30 * 86_400_000);
     return new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Ho_Chi_Minh",
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
-    }).format(value);
+    }).format(endDate);
   }, []);
   const hasDraft =
     Boolean(
@@ -289,7 +291,7 @@ export function WalkInReceptionModal({
       setPatientName(patient.fullName);
       setPatientPhone(patient.phone);
       setPatientGender(patient.gender);
-      setBirthYear(String(new Date(patient.dateOfBirth).getFullYear()));
+      setBirthYear(String(new Date(patient.dateOfBirth).getUTCFullYear()));
       setNationalId(patient.nationalId ?? "");
       setAddress(patient.address ?? "");
     } else {
@@ -386,7 +388,7 @@ export function WalkInReceptionModal({
       doctorId,
       appointmentSlotId: selectedSlotId,
       reason: reason.trim() || undefined,
-      checkIn: shouldCheckIn,
+      checkIn: isTodaySelected && shouldCheckIn,
     };
 
     setIsSubmitting(true);
@@ -398,16 +400,26 @@ export function WalkInReceptionModal({
     } catch (error) {
       const normalizedError = getReceptionError(error);
       if (normalizedError.status === 409) {
-        setSelectedSlotId("");
-        setStep(2);
-        setErrorMessage(
-          "Khung giờ vừa có người đặt, vui lòng chọn khung khác.",
-        );
-        void listWalkInSlots(date, specialtyId, doctorId).then(
-          setSlots,
-          (slotError: unknown) =>
-            setErrorMessage(getReceptionError(slotError).message),
-        );
+        const isSlotConflict =
+          normalizedError.message.includes("Appointment slot") ||
+          normalizedError.message.includes("ca khám") ||
+          normalizedError.message.includes("leave request");
+        if (isSlotConflict) {
+          setSelectedSlotId("");
+          setStep(2);
+          setErrorMessage(
+            normalizedError.message === "Appointment slot is no longer available"
+              ? "Khung giờ vừa có người đặt, vui lòng chọn khung khác."
+              : normalizedError.message,
+          );
+          void listWalkInSlots(date, specialtyId, doctorId).then(
+            setSlots,
+            (slotError: unknown) =>
+              setErrorMessage(getReceptionError(slotError).message),
+          );
+        } else {
+          setErrorMessage(normalizedError.message);
+        }
       } else {
         setErrorMessage(normalizedError.message);
       }
@@ -430,6 +442,9 @@ export function WalkInReceptionModal({
       if (requestId !== nearestDateRequestId.current) return;
       if (nearestDate) {
         setDate(nearestDate);
+        if (nearestDate !== todayClinicDate) {
+          setShouldCheckIn(false);
+        }
       } else {
         setErrorMessage("Không tìm thấy ngày còn khung giờ trong 31 ngày tới.");
       }
@@ -727,14 +742,20 @@ export function WalkInReceptionModal({
                       value={date}
                       min={clinicToday()}
                       max={maximumDate}
-                      onChange={(event) => setDate(event.target.value)}
+                      onChange={(event) => {
+                        const nextDate = event.target.value;
+                        setDate(nextDate);
+                        if (nextDate !== todayClinicDate) {
+                          setShouldCheckIn(false);
+                        }
+                      }}
                       className="rounded-app-md border border-border bg-background px-2 py-1 text-caption"
                     />
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={() => setDate(clinicToday())}
-                      disabled={date === clinicToday()}
+                      onClick={() => setDate(todayClinicDate)}
+                      disabled={isTodaySelected}
                     >
                       Ngày hôm nay
                     </Button>
@@ -747,18 +768,24 @@ export function WalkInReceptionModal({
                 ) : slots.length === 0 ? (
                   <div className="space-y-2 rounded-app-lg border border-dashed border-border p-4 text-center">
                     <p className="text-caption text-muted">
-                      Không còn khung giờ trống
+                      {!specialtyId || !doctorId
+                        ? "Vui lòng chọn chuyên khoa và bác sĩ để xem khung giờ trống."
+                        : isTodaySelected
+                          ? "Không còn khung giờ trống hôm nay (hoặc đã quá giờ chốt ca tiếp nhận trực tiếp)."
+                          : "Không còn khung giờ trống trong ngày này."}
                     </p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => void handleFindNearestDate()}
-                      disabled={isFindingNearestDate}
-                    >
-                      {isFindingNearestDate
-                        ? "Đang tìm ngày gần nhất..."
-                        : "Xem ngày có lịch gần nhất"}
-                    </Button>
+                    {specialtyId && doctorId && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void handleFindNearestDate()}
+                        disabled={isFindingNearestDate}
+                      >
+                        {isFindingNearestDate
+                          ? "Đang tìm ngày gần nhất..."
+                          : "Xem ngày có lịch gần nhất"}
+                      </Button>
+                    )}
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -843,10 +870,18 @@ export function WalkInReceptionModal({
               <label className="flex items-center gap-2 text-caption font-medium">
                 <input
                   type="checkbox"
-                  checked={shouldCheckIn}
+                  checked={isTodaySelected && shouldCheckIn}
+                  disabled={!isTodaySelected}
                   onChange={(event) => setShouldCheckIn(event.target.checked)}
                 />
-                Check-in ngay
+                <span>
+                  Check-in ngay
+                  {!isTodaySelected && (
+                    <span className="ml-1 font-normal text-muted">
+                      (chỉ áp dụng cho lịch khám trong ngày hôm nay)
+                    </span>
+                  )}
+                </span>
               </label>
             </>
           )}

@@ -9,8 +9,16 @@ interface BackendException {
   reassignments: Array<{ status: string; toDoctorId: string | null; toDoctor: { user: { fullName: string } } | null }>;
 }
 
+function formatClinicDate(value: string) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(value));
+}
 function formatTime(value: string) { return new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(value)); }
-function mapStatus(item: BackendException): ExceptionAppointment["status"] { if (item.status === "PENDING_REASSIGNMENT") return "PENDING"; if (item.status === "PROPOSED") return "AWAITING_CONFIRMATION"; if (item.status === "CANCELLED" || item.resolution === "CANCELLED") return "CANCELLED"; return "RESOLVED"; }
+function mapStatus(item: BackendException): ExceptionAppointment["status"] { if (item.status === "PENDING_REASSIGNMENT" || item.status === "RESCHEDULE_REQUIRED") return "PENDING"; if (item.status === "PROPOSED") return "AWAITING_CONFIRMATION"; if (item.status === "CANCELLED" || item.resolution === "CANCELLED") return "CANCELLED"; return "RESOLVED"; }
 
 function mapGroups(items: BackendException[]): ExceptionGroup[] {
   const groups = new Map<string, ExceptionGroup>();
@@ -21,7 +29,7 @@ function mapGroups(items: BackendException[]): ExceptionGroup[] {
     const appointment: ExceptionAppointment = { id: item.careSession.appointment.id, exceptionId: item.id, code: item.careSession.appointment.appointmentCode, patientId: item.careSession.appointment.patient.patientCode, patientName: item.careSession.appointment.patient.fullName, doctorId: doctor.id, doctorName: doctor.user.fullName, specialtyId: doctor.specialty.id, specialtyName: doctor.specialty.name, room: "", startAt: slot.startsAt, endAt: slot.endsAt, startTime: formatTime(slot.startsAt), endTime: formatTime(slot.endsAt), status: mapStatus(item), proposedDoctorId: proposal?.toDoctorId ?? undefined, proposedDoctorName: proposal?.toDoctor?.user.fullName ?? undefined };
     const current = groups.get(item.leaveRequestId);
     if (current) current.appointments.push(appointment);
-    else groups.set(item.leaveRequestId, { id: item.leaveRequestId, leaveRequestId: item.leaveRequestId, title: `${doctor.user.fullName} vắng`, reason: item.leaveRequest.reason, date: slot.startsAt.slice(0, 10), urgency: item.leaveRequest.priority === "URGENT" ? "URGENT" : "PLANNED", doctorId: doctor.id, doctorCode: doctor.doctorCode, specialtyName: doctor.specialty.name, appointments: [appointment] });
+    else groups.set(item.leaveRequestId, { id: item.leaveRequestId, leaveRequestId: item.leaveRequestId, title: `${doctor.user.fullName} vắng`, reason: item.leaveRequest.reason, date: formatClinicDate(slot.startsAt), urgency: item.leaveRequest.priority === "URGENT" ? "URGENT" : "PLANNED", doctorId: doctor.id, doctorCode: doctor.doctorCode, specialtyName: doctor.specialty.name, appointments: [appointment] });
   }
   return [...groups.values()].sort((a, b) => a.date.localeCompare(b.date));
 }

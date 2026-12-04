@@ -11,6 +11,7 @@ interface QueueFiltersProps {
   filters: QueueFilterValues;
   specialties: QueueFilterOption[];
   doctors: QueueFilterOption[];
+  canSelectAllDoctors?: boolean;
   onFilterChange: <K extends keyof QueueFilterValues>(
     key: K,
     value: QueueFilterValues[K],
@@ -22,6 +23,7 @@ export function QueueFilters({
   filters,
   specialties,
   doctors,
+  canSelectAllDoctors = true,
   onFilterChange,
   onSpecialtyChange,
 }: QueueFiltersProps) {
@@ -90,7 +92,7 @@ export function QueueFilters({
           onChange={(event) => onFilterChange("doctorId", event.target.value)}
           className="h-10"
         >
-          <option value="ALL">Tất cả bác sĩ</option>
+          {canSelectAllDoctors && <option value="ALL">Tất cả bác sĩ</option>}
           {doctors.map((doctor) => (
             <option key={doctor.id} value={doctor.id}>
               {doctor.name}

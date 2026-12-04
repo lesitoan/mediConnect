@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight, Home, Star } from "@/components/layout/icons";
 import { useAuth } from "@/features/auth/useAuth";
 import { getVisit } from "../data";
+import { getReview, type ReviewDetails } from "../services/reviewsService";
 import ReviewForm from "./ReviewForm";
 import VisitSummaryCard from "./VisitSummaryCard";
 
@@ -36,14 +37,31 @@ function Notice({
 export default function ReviewPage({ code }: { code: string }) {
   const { user, ready } = useAuth();
   const [visit, setVisit] = useState<Awaited<ReturnType<typeof getVisit>>>(null);
+  const [reviewDetails, setReviewDetails] = useState<ReviewDetails | null>(null);
+  const [isEditing, setIsEditing] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     if (!ready || !user) return;
+    let isCurrent = true;
     getVisit(code)
-      .then(setVisit)
-      .catch(() => setVisit(null))
-      .finally(() => setIsLoading(false));
+      .then(async (foundVisit) => {
+        if (!isCurrent) return;
+        setVisit(foundVisit);
+        if (foundVisit?.alreadyReviewed && foundVisit.consultationId) {
+          const details = await getReview(foundVisit.consultationId);
+          if (isCurrent) setReviewDetails(details);
+        }
+      })
+      .catch(() => {
+        if (isCurrent) setVisit(null);
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoading(false);
+      });
+    return () => {
+      isCurrent = false;
+    };
   }, [code, ready, user]);
 
   if (!ready) return <div className="min-h-[70vh]" aria-hidden="true" />;
@@ -54,12 +72,19 @@ export default function ReviewPage({ code }: { code: string }) {
       <Notice
         title="Vui lòng đăng nhập"
         desc="Bạn cần đăng nhập tài khoản bệnh nhân để đánh giá phiên khám."
-        href="/login"
+        href={`/login?next=${encodeURIComponent(`/lich-su-lich-hen/${code}/danh-gia`)}`}
         cta="Đăng nhập"
       />
     );
   } else if (isLoading) {
-    blocked = <Notice title="Đang tải phiên khám" desc="Đang kiểm tra dữ liệu phiên khám của bạn." href="/lich-su-lich-hen" cta="Quay lại lịch sử khám" />;
+    blocked = (
+      <Notice
+        title="Đang tải phiên khám"
+        desc="Đang kiểm tra dữ liệu phiên khám của bạn."
+        href="/lich-su-lich-hen"
+        cta="Quay lại lịch sử khám"
+      />
+    );
   } else if (!visit) {
     blocked = (
       <Notice
@@ -78,15 +103,6 @@ export default function ReviewPage({ code }: { code: string }) {
         cta="Về Lịch sử khám"
       />
     );
-  } else if (visit.alreadyReviewed) {
-    blocked = (
-      <Notice
-        title="Phiên khám đã được đánh giá"
-        desc="Mỗi phiên khám chỉ được đánh giá một lần."
-        href="/lich-su-lich-hen"
-        cta="Về Lịch sử khám"
-      />
-    );
   }
 
   return (
@@ -95,7 +111,10 @@ export default function ReviewPage({ code }: { code: string }) {
         <nav aria-label="Breadcrumb" className="pt-5 text-xs text-slate-500">
           <ol className="flex flex-wrap items-center gap-1.5">
             <li>
-              <Link href="/" className="flex items-center gap-1 hover:text-[#0A5A84]">
+              <Link
+                href="/"
+                className="flex items-center gap-1 hover:text-[#0A5A84]"
+              >
                 <Home className="h-3.5 w-3.5" />
                 Trang chủ
               </Link>
@@ -103,7 +122,7 @@ export default function ReviewPage({ code }: { code: string }) {
             <ChevronRight className="h-3 w-3" />
             <li>
               <Link href="/lich-su-lich-hen" className="hover:text-[#0A5A84]">
-                Lịch sử khám &amp; Đơn thuốc
+                Lịch sử khám &amp; Lịch hẹn
               </Link>
             </li>
             <ChevronRight className="h-3 w-3" />
@@ -116,39 +135,117 @@ export default function ReviewPage({ code }: { code: string }) {
         ) : (
           visit && (
             <>
-              <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
-                <div>
-                  <span className="inline-flex items-center gap-2 rounded-full border border-blue-100 bg-white/80 px-3 py-1 text-[10px] font-bold uppercase text-[#0A5A84]">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#2B6CB0]" />
-                    Hồ sơ phản hồi chất lượng lâm sàng
-                  </span>
-                  <h1 className="mt-3 text-3xl font-extrabold text-slate-900 md:text-4xl">
-                    Đánh giá phiên khám bệnh
-                  </h1>
-                  <p className="mt-2 text-xs text-slate-500">
-                    Ý kiến xác thực của bạn là cơ sở nâng chuẩn chăm sóc và đảm bảo quyền lợi điều
-                    trị tối ưu.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-3 rounded-xl bg-white px-4 py-3 shadow-sm">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-100 text-[#0A5A84]">
-                    <Star className="h-4 w-4" />
-                  </span>
-                  <span className="leading-tight">
-                    <span className="block text-sm font-extrabold text-[#0A5A84]">+50 MEDIPOINT</span>
-                    <span className="block text-[10px] text-slate-500">
-                      Thưởng ngay vào ví tích điểm
-                    </span>
-                  </span>
-                </div>
+              <div className="mt-5">
+                <span className="inline-flex items-center gap-2 rounded-full border border-blue-100 bg-white/80 px-3 py-1 text-[10px] font-bold uppercase text-[#0A5A84]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#2B6CB0]" />
+                  Hồ sơ phản hồi chất lượng lâm sàng
+                </span>
+                <h1 className="mt-3 text-3xl font-extrabold text-slate-900 md:text-4xl">
+                  Đánh giá phiên khám bệnh
+                </h1>
+                <p className="mt-2 text-xs text-slate-500">
+                  Ý kiến xác thực của bạn giúp MediConnect không ngừng cải thiện
+                  chất lượng khám chữa bệnh.
+                </p>
               </div>
 
               <div className="mt-6 grid items-start gap-6 lg:grid-cols-[340px_1fr]">
                 <aside className="lg:sticky lg:top-32">
                   <VisitSummaryCard visit={visit} />
                 </aside>
-                <ReviewForm visit={visit} />
+                {visit.alreadyReviewed && !isEditing ? (
+                  reviewDetails ? (
+                    <div className="rounded-2xl bg-white p-6 shadow-[0_6px_24px_rgba(10,90,132,0.08)]">
+                      <div className="flex flex-wrap items-start justify-between gap-4">
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#2B6CB0]">
+                            Đánh giá của bạn
+                          </p>
+                          <h2 className="mt-1 text-xl font-extrabold text-slate-900">
+                            Chi tiết đánh giá phiên khám
+                          </h2>
+                        </div>
+                        {reviewDetails.canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => setIsEditing(true)}
+                            className="rounded-full bg-[#0A5A84] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#08486B]"
+                          >
+                            Sửa đánh giá
+                          </button>
+                        )}
+                      </div>
+                      <div className="mt-6 grid gap-3 sm:grid-cols-2">
+                        <div className="rounded-xl bg-blue-50/70 p-4">
+                          <p className="text-xs font-semibold text-slate-500">
+                            Đánh giá bác sĩ
+                          </p>
+                          <p className="mt-1 flex items-center gap-2 text-2xl font-extrabold text-[#0A5A84]">
+                            {reviewDetails.doctorRating}/5
+                            <Star className="h-5 w-5 fill-amber-400 text-amber-400" />
+                          </p>
+                        </div>
+                        <div className="rounded-xl bg-blue-50/70 p-4">
+                          <p className="text-xs font-semibold text-slate-500">
+                            Đánh giá dịch vụ
+                          </p>
+                          <p className="mt-1 flex items-center gap-2 text-2xl font-extrabold text-[#0A5A84]">
+                            {reviewDetails.serviceRating}/5
+                            <Star className="h-5 w-5 fill-amber-400 text-amber-400" />
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-4 rounded-xl border border-slate-100 bg-slate-50 p-4">
+                        <p className="text-xs font-semibold text-slate-500">
+                          Nhận xét
+                        </p>
+                        <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
+                          {reviewDetails.comment || "Bạn chưa để lại nhận xét."}
+                        </p>
+                      </div>
+                      <p className="mt-4 text-xs text-slate-400">
+                        Bạn còn {reviewDetails.canEdit ? 1 : 0} lần chỉnh sửa
+                        đánh giá.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl bg-white p-6 text-center shadow-[0_6px_24px_rgba(10,90,132,0.08)]">
+                      <p className="text-sm font-bold text-slate-800">
+                        Phiên khám này đã được đánh giá
+                      </p>
+                      <p className="mt-2 text-xs text-slate-500">
+                        Không thể tải chi tiết đánh giá lúc này. Vui lòng thử
+                        lại.
+                      </p>
+                      {visit.consultationId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!visit.consultationId) return;
+                            void getReview(visit.consultationId).then(
+                              setReviewDetails,
+                            );
+                          }}
+                          className="mt-4 rounded-full bg-[#0A5A84] px-5 py-2 text-xs font-bold text-white"
+                        >
+                          Tải lại chi tiết
+                        </button>
+                      )}
+                    </div>
+                  )
+                ) : (
+                  <ReviewForm
+                    visit={visit}
+                    review={isEditing ? (reviewDetails ?? undefined) : undefined}
+                    onCancel={isEditing ? () => setIsEditing(false) : undefined}
+                    onSubmitted={async () => {
+                      if (!visit.consultationId) return;
+                      const details = await getReview(visit.consultationId);
+                      setReviewDetails(details);
+                      setIsEditing(false);
+                    }}
+                  />
+                )}
               </div>
             </>
           )

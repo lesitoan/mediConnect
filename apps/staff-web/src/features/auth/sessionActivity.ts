@@ -15,8 +15,12 @@ if (typeof window !== "undefined") {
   }
 }
 
+const SESSION_ACTIVE_WINDOW_MS = 60_000;
+
 export function getSessionActivity() {
-  return Date.now() - lastActivityAt < 1_000 ? "ACTIVE" : "PASSIVE";
+  return Date.now() - lastActivityAt < SESSION_ACTIVE_WINDOW_MS
+    ? "ACTIVE"
+    : "PASSIVE";
 }
 
 export function watchSessionIdle(onIdle: () => void) {

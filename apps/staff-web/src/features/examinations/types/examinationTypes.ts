@@ -66,6 +66,7 @@ export interface LabOrderItem {
 }
 export interface Examination {
   id: string;
+  appointmentCode?: string;
   updatedAt?: string;
   historyRecords?: ExaminationHistory[];
   careSessionId?: string;
@@ -129,5 +130,6 @@ export type ExaminationAction =
   | "LABS"
   | "FOLLOW_UP"
   | "COMPLETE"
+  | "PAUSE"
   | "WAIT_RESULTS"
   | "RECORDS";

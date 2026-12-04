@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client';
-import { CareSessionStatus } from '../../generated/prisma/enums';
+import {
+  AppointmentStatus,
+  CareSessionStatus,
+} from '../../generated/prisma/enums';
 import { PrismaService } from '../database/services/prisma.service';
 import { InvoiceQueriesService } from '../invoices/invoice-queries.service';
 
@@ -69,6 +72,22 @@ export class AppointmentsRepository {
 
   findPatientByUserId(userId: string) {
     return this.prisma.patient.findUnique({ where: { userId } });
+  }
+
+  expireMissedCheckInsForPatient(patientId: string, cutoff: Date) {
+    return this.prisma.careSession.updateMany({
+      where: {
+        status: CareSessionStatus.SCHEDULED,
+        appointment: {
+          patientId,
+          status: AppointmentStatus.CONFIRMED,
+        },
+        appointmentSlot: {
+          startsAt: { lt: cutoff },
+        },
+      },
+      data: { status: CareSessionStatus.NO_SHOW },
+    });
   }
 
   findSlotForBooking(slotId: string, client: DatabaseClient = this.prisma) {

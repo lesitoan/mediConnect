@@ -48,14 +48,11 @@ export class StaffSchedulesController {
 @ApiTags('Staff leave requests')
 @Controller('me/leave-requests')
 @AuthRole(RoleEnum.DOCTOR, RoleEnum.RECEPTIONIST)
-@AuthPermission(
-  PermissionEnum.LEAVE_REQUESTS_READ,
-  PermissionEnum.LEAVE_REQUESTS_CREATE,
-)
 export class StaffLeaveRequestsController {
   constructor(private readonly schedulesService: SchedulesService) {}
 
   @Get()
+  @AuthPermission(PermissionEnum.LEAVE_REQUESTS_READ)
   async list(@CurrentUser() user: CurrentUserDto) {
     return new ApiResponseDto(
       await this.schedulesService.listOwnLeaveRequests(user),
@@ -63,6 +60,7 @@ export class StaffLeaveRequestsController {
   }
 
   @Get('impact')
+  @AuthPermission(PermissionEnum.LEAVE_REQUESTS_READ)
   async impact(
     @Query() query: LeaveImpactQueryDto,
     @CurrentUser() user: CurrentUserDto,
@@ -73,6 +71,7 @@ export class StaffLeaveRequestsController {
   }
 
   @Post()
+  @AuthPermission(PermissionEnum.LEAVE_REQUESTS_CREATE)
   async create(
     @Body() input: CreateLeaveRequestDto,
     @CurrentUser() user: CurrentUserDto,
@@ -83,6 +82,7 @@ export class StaffLeaveRequestsController {
   }
 
   @Post(':id/cancel')
+  @AuthPermission(PermissionEnum.LEAVE_REQUESTS_CREATE)
   async cancel(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @CurrentUser() user: CurrentUserDto,

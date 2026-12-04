@@ -338,7 +338,7 @@ export class AuthenticationService {
         !user.passwordHash ||
         !(await compare(currentPassword, user.passwordHash))
       )
-        throw new UnauthorizedException('Current password is incorrect');
+        throw new BadRequestException('Mật khẩu hiện tại không chính xác.');
       if (await compare(nextPassword, user.passwordHash)) {
         throw new BadRequestException(
           'Mật khẩu mới phải khác mật khẩu hiện tại. Vui lòng đặt mật khẩu khác.',

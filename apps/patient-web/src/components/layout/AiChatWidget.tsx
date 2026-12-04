@@ -22,7 +22,13 @@ const formatTime = () =>
     timeZone: "Asia/Ho_Chi_Minh",
   }).format(new Date());
 
-export default function AiChatWidget({ onClose }: { onClose: () => void }) {
+export default function AiChatWidget({
+  isOpen,
+  onClose,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+}) {
   const [messages, setMessages] = useState<ChatMessage[]>([GREETING]);
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
@@ -114,7 +120,10 @@ export default function AiChatWidget({ onClose }: { onClose: () => void }) {
     <section
       role="dialog"
       aria-label="Trợ lý AI MediConnect"
-      className="fixed bottom-4 right-4 z-50 flex w-[calc(100vw-2rem)] max-w-[420px] flex-col overflow-hidden rounded-2xl bg-white shadow-[0_20px_60px_rgba(10,60,100,0.3)] ring-1 ring-slate-200"
+      aria-hidden={!isOpen}
+      className={`fixed bottom-4 right-4 z-50 w-[calc(100vw-2rem)] max-w-[420px] flex-col overflow-hidden rounded-2xl bg-white shadow-[0_20px_60px_rgba(10,60,100,0.3)] ring-1 ring-slate-200 ${
+        isOpen ? "flex" : "hidden"
+      }`}
     >
       <header className="flex items-center justify-between gap-2 bg-gradient-to-r from-[#0A5A84] to-[#2B6CB0] px-4 py-3 text-white">
         <div>
@@ -149,7 +158,7 @@ export default function AiChatWidget({ onClose }: { onClose: () => void }) {
       </header>
       {!isMinimized && (
         <>
-          <div className="grid grid-cols-4 gap-2 border-b border-slate-100 p-3">
+          <div className="grid grid-cols-3 gap-2 border-b border-slate-100 p-3">
             {SUGGESTIONS.map((item) => (
               <button
                 key={item.label}

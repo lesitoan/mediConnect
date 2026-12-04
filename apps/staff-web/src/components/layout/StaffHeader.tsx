@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, ChevronRight, LogOut, Menu } from "lucide-react";
+import { ChevronRight, LogOut, Menu } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useRouter } from "next/navigation";
 import { toast } from "react-hot-toast";
@@ -10,6 +10,7 @@ import {
   useGetAuthUserQuery,
   useLogoutMutation,
 } from "@/features/auth/services/authApi";
+import { NotificationsPopover } from "@/features/notifications/components/NotificationsPopover";
 import { getInitials } from "@/lib/utils";
 import { useAppDispatch } from "@/lib/redux/hooks";
 import { baseApi } from "@/lib/redux/baseApi";
@@ -110,16 +111,7 @@ export function StaffHeader({ onToggleSidebar }: StaffHeaderProps) {
       </div>
 
       <div className="flex items-center gap-3.5">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="relative text-muted hover:text-foreground hover:bg-item-hover"
-          aria-label="Thông báo hệ thống"
-        >
-          <Bell className="size-4" />
-          <span className="absolute top-1 right-1 size-2 rounded-full bg-destructive ring-2 ring-surface" />
-        </Button>
+        <NotificationsPopover role={currentUser?.role} />
 
         <div className="h-5 w-px bg-border-strong" />
 

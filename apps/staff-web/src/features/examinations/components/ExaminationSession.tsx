@@ -52,8 +52,17 @@ export function ExaminationSession({
     setIsSaving(true);
     try {
       const saved = await onUpdate(changes);
-      setDraft({});
-      setHasChanges(false);
+      const savedKeys = new Set(Object.keys(changes));
+      setDraft((previous) => {
+        const remaining: Partial<Examination> = {};
+        for (const [key, value] of Object.entries(previous)) {
+          if (!savedKeys.has(key)) {
+            (remaining as Record<string, unknown>)[key] = value;
+          }
+        }
+        setHasChanges(Object.keys(remaining).length > 0);
+        return remaining;
+      });
       toast.success("Đã lưu thay đổi.");
       return saved;
     } catch {
@@ -76,9 +85,12 @@ export function ExaminationSession({
     <div className="-mb-4 space-y-6 sm:-mb-5 lg:-mb-6">
       <header className="-mx-4 -mt-4 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface px-4 py-5 sm:-mx-5 sm:-mt-5 sm:px-5 lg:-mx-6 lg:-mt-6 lg:px-6">
         <div>
-          <h1 className="text-display font-bold">Phiên khám #{currentItem.id}</h1>
+          <h1 className="text-display font-bold">
+            Phiên khám #{currentItem.appointmentCode || currentItem.id}
+          </h1>
           <p className="mt-1 text-caption text-muted">
-            Ca sáng · {currentItem.queueNumber} · {currentItem.room}
+            {currentItem.shift || "Ca khám"} · {currentItem.queueNumber} ·{" "}
+            {currentItem.room}
             {screen !== "CLINICAL" && (
               <span>
                 {" "}
@@ -126,31 +138,6 @@ export function ExaminationSession({
             />
           ) : (
             <>
-              <Card className="p-4 shadow-none">
-                <h2 className="mb-4 text-body font-bold">Sinh hiệu hiện tại</h2>
-                <dl className="grid grid-cols-3 gap-3 xl:grid-cols-6">
-                  {[
-                    ["Huyết áp", "135/85", "mmHg"],
-                    ["Nhịp tim", "82", "lần/phút"],
-                    ["SpO₂", "98%", "Khí phòng"],
-                    ["Nhiệt độ", "36.8°C", "Bình thường"],
-                    ["Nhịp thở", "18", "lần/phút"],
-                    ["BMI", "21.3", "54kg / 159cm"],
-                  ].map(([label, value, unit]) => (
-                    <div key={label}>
-                      <dt className="text-label text-muted">{label}</dt>
-                      <dd
-                        className={`mt-1 text-base font-bold ${label === "SpO₂" ? "text-primary" : "text-foreground"}`}
-                      >
-                        {value}
-                        <span className="mt-1 block text-label font-normal text-muted">
-                          {unit}
-                        </span>
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </Card>
               <Card className="space-y-4 p-5 shadow-none">
                 <h2 className="text-body font-bold">Ghi chú lâm sàng</h2>
                 <div>
@@ -324,17 +311,7 @@ export function ExaminationSession({
                   return;
                 }
                 if (savingRef.current || !canEdit) return;
-                savingRef.current = true;
-                setIsSaving(true);
-                void (currentItem.pauseReason?.trim()
-                  ? onTransition("pause", { reason: currentItem.pauseReason })
-                  : Promise.reject(new Error("Cần lý do tạm dừng để tiếp tục.")))
-                  .then(() => toast.success("Đã cập nhật trạng thái phiên khám."))
-                  .catch((error: unknown) => toast.error(error instanceof Error ? error.message : "Không thể cập nhật phiên khám"))
-                  .finally(() => {
-                    savingRef.current = false;
-                    setIsSaving(false);
-                  });
+                action.open("PAUSE");
               }}
             >
               {currentItem.status === "IN_PROGRESS"
@@ -377,6 +354,9 @@ export function ExaminationSession({
               action={action.data}
               item={currentItem}
               onClose={action.close}
+              onPause={async (reason) => {
+                await onTransition("pause", { reason });
+              }}
               onComplete={async () => {
                 const saved = await persist({
                   ...draft,

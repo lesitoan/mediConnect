@@ -8,7 +8,7 @@ export function filterExaminations(
     (item) =>
       (!filters.date || item.date === filters.date) &&
       (filters.status === "ALL" || item.status === filters.status) &&
-      `${item.patientName} ${item.patientCode} ${item.id}`
+      `${item.patientName} ${item.patientCode} ${item.appointmentCode ?? ""} ${item.id}`
         .toLocaleLowerCase("vi-VN")
         .includes(search),
   );

@@ -362,6 +362,7 @@ export function DoctorQueueView() {
         <QueueActionModal
           item={actionState.item}
           action={actionState.action}
+          secondsToSkip={getSecondsToSkip(actionState.item)}
           onClose={() => setActionState(null)}
           onRefresh={() => refreshBoard()}
           onStart={async (queueItem) => {
@@ -376,7 +377,7 @@ export function DoctorQueueView() {
             setServerTime(Date.now());
             if (actionState.action === "START") {
               router.push(
-                `/examinations?visit=${actionState.item.appointmentCode}`,
+                `/examinations?visit=${actionState.item.careSessionId}`,
               );
             }
           }}

@@ -219,8 +219,9 @@ export async function findNearestWalkInDate(
   maximumDays = 30,
 ): Promise<string | null> {
   const start = new Date(`${date}T00:00:00+07:00`);
-  const end = new Date(start);
-  end.setDate(end.getDate() + Math.min(maximumDays, 30));
+  const end = new Date(
+    start.getTime() + Math.min(maximumDays, 30) * 86_400_000,
+  );
   const formatClinicDate = (value: Date) =>
     new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Ho_Chi_Minh",

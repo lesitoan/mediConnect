@@ -23,8 +23,8 @@ export default function SecurityNotice() {
           Điều khoản chia sẻ hồ sơ
         </Link>
         <span className="h-1 w-1 rounded-full bg-slate-300" />
-        <Link href="/ho-tro-ky-thuat" className="hover:underline">
-          Trợ giúp kỹ thuật 24/7
+        <Link href="/huong-dan" className="hover:underline">
+          Hướng dẫn &amp; Hỗ trợ
         </Link>
       </div>
     </div>

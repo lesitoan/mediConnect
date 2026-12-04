@@ -76,12 +76,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     );
   }
 
-  const payload = (await response.json()) as ApiResponse<T> & ApiErrorResponse;
+  let payload: (ApiResponse<T> & ApiErrorResponse) | null = null;
+  try {
+    payload = (await response.json()) as ApiResponse<T> & ApiErrorResponse;
+  } catch {
+    payload = null;
+  }
   if (!response.ok) {
-    const message = Array.isArray(payload.message)
+    const message = Array.isArray(payload?.message)
       ? payload.message.join(", ")
-      : payload.message || "Không thể kết nối đến hệ thống";
-    throw new AuthApiError(message, response.status, payload.code);
+      : payload?.message || "Không thể kết nối đến hệ thống";
+    throw new AuthApiError(message, response.status, payload?.code);
+  }
+  if (!payload) {
+    throw new Error("Phản hồi từ máy chủ không hợp lệ.");
   }
   return payload.data;
 }
@@ -113,10 +121,11 @@ export async function verifyRegistrationOtp(challengeId: string, otp: string) {
 
 export async function resendRegistrationOtp(identifier: string) {
   const contact = identifier.trim();
+  const normalizedPhone = contact.replace(/[\s.-]+/g, "");
   return request<OtpChallenge>("/authentication/send_otp", {
     method: "POST",
     body: JSON.stringify({
-      ...(contact.includes("@") ? { email: contact } : { phone: contact }),
+      ...(contact.includes("@") ? { email: contact } : { phone: normalizedPhone }),
       purpose: "REGISTER",
     }),
   });
@@ -127,7 +136,7 @@ export async function authenticatePatient(
   password: string,
 ) {
   const contact = identifier.trim();
-  const normalizedPhone = contact.replace(/[\s-]+/g, "");
+  const normalizedPhone = contact.replace(/[\s.-]+/g, "");
   await request("/authentication/login", {
     method: "POST",
     body: JSON.stringify({

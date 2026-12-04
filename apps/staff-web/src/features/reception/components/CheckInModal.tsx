@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -46,21 +46,38 @@ export function CheckInModal({
 }: CheckInModalProps) {
   const [detail, setDetail] = useState<ReceptionAppointmentDetail | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoadError, setIsLoadError] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const onRefetchRef = useRef(onRefetch);
+
+  useEffect(() => {
+    onRefetchRef.current = onRefetch;
+  }, [onRefetch]);
 
   useEffect(() => {
     if (!isOpen || !appointment) return;
     let isMounted = true;
     const timer = window.setTimeout(() => {
       setIsLoading(true);
+      setIsLoadError(false);
       setErrorMessage(null);
       void getReceptionAppointment(appointment.id).then(
         (response) => {
           if (isMounted) setDetail(response);
         },
         (error: unknown) => {
-          if (isMounted) setErrorMessage(getReceptionError(error).message);
+          if (!isMounted) return;
+          setIsLoadError(true);
+          const normalizedError = getReceptionError(error);
+          if (normalizedError.status === 404) {
+            setErrorMessage(
+              "Lịch hẹn không còn khả dụng để check-in (đã quá thời hạn 15 phút hoặc đã bị hủy). Vui lòng đóng và tải lại danh sách.",
+            );
+            void onRefetchRef.current();
+            return;
+          }
+          setErrorMessage(normalizedError.message);
         },
       ).finally(() => {
         if (isMounted) setIsLoading(false);
@@ -76,9 +93,13 @@ export function CheckInModal({
   const currentAppointment =
     detail?.id === appointment.id ? detail : appointment;
   const isLate = currentAppointment.status === "LATE";
+  const isNoShow = currentAppointment.status === "NO_SHOW";
+  const isAlreadyCheckedIn = currentAppointment.status === "CHECKED_IN";
+  const canConfirmCheckIn =
+    !isSubmitting && !isLoadError && !isNoShow && !isAlreadyCheckedIn;
 
   const handleConfirm = async () => {
-    if (isSubmitting) return;
+    if (!canConfirmCheckIn) return;
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
@@ -89,10 +110,14 @@ export function CheckInModal({
       const normalizedError = getReceptionError(error);
       const isPendingResolution =
         normalizedError.message === "Appointment is pending resolution";
+      const isAlreadyCheckedInOrQueueConflict =
+        normalizedError.message === "Appointment is already checked in" ||
+        normalizedError.message.startsWith("Queue number is already in use") ||
+        normalizedError.message.startsWith("Check-in conflict");
       setErrorMessage(
         isPendingResolution
           ? "Lịch hẹn đang chờ xử lý và chưa thể check-in."
-          : normalizedError.status === 409
+          : isAlreadyCheckedInOrQueueConflict
             ? "Lịch hẹn đã được check-in hoặc STT vừa bị cấp, vui lòng tải lại."
             : normalizedError.message,
       );
@@ -182,9 +207,16 @@ export function CheckInModal({
                   <span>{errorMessage}</span>
                 </div>
               )}
+              {isNoShow && !errorMessage && (
+                <div className="rounded-app-lg border border-error/30 bg-error-bg p-3 text-caption text-error">
+                  Lịch hẹn đã quá thời hạn check-in 15 phút và bị bỏ qua, không
+                  thể check-in lại. Vui lòng tạo lịch khám mới cho bệnh nhân.
+                </div>
+              )}
               {isLate && !errorMessage && (
                 <div className="text-caption text-error">
-                  Lịch hẹn đã quá giờ. Vẫn có thể check-in.
+                  Lịch hẹn đã quá giờ hẹn (trong thời hạn check-in 15 phút). Vẫn
+                  có thể check-in.
                 </div>
               )}
             </div>
@@ -196,7 +228,7 @@ export function CheckInModal({
                 type="button"
                 variant="default"
                 size="sm"
-                disabled={isSubmitting}
+                disabled={!canConfirmCheckIn}
                 onClick={() => void handleConfirm()}
               >
                 <CheckCircle2 className="size-4" />

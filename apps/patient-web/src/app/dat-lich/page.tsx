@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 
 export default function BookingPage() {
   return (
-    <main className="relative isolate min-h-screen overflow-clip bg-[#EAF4FE]">
+    <section className="relative isolate min-h-screen overflow-clip bg-[#EAF4FE]">
       <PatientBreadcrumb currentPage="booking" />
         <div
           aria-hidden="true"
@@ -49,6 +49,6 @@ export default function BookingPage() {
 
         <BookingForm />
       </div>
-    </main>
+    </section>
   );
 }

@@ -30,6 +30,15 @@ export class MeNotificationsController {
     return new HttpResponseBodySuccessDto(result.data, result.pagination);
   }
 
+  @Post('read-all')
+  @Auth({ permissions: [PermissionEnum.NOTIFICATIONS_MARK_READ_ME] })
+  @Header('Cache-Control', 'no-store')
+  async markAllRead(@CurrentUser() user: CurrentUserDto) {
+    return new HttpResponseBodySuccessDto(
+      await this.notifications.markAllRead(user.id),
+    );
+  }
+
   @Post(':id/read')
   @Auth({ permissions: [PermissionEnum.NOTIFICATIONS_MARK_READ_ME] })
   @Header('Cache-Control', 'no-store')

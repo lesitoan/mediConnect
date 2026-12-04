@@ -60,6 +60,34 @@ export class ReviewApiError extends Error {
   }
 }
 
+async function readReviewPayload<T>(
+  response: Response,
+  fallbackError: string,
+): Promise<T> {
+  let payload:
+    | (ApiResponse<T> & {
+      message?: string | string[];
+    })
+    | null = null;
+  try {
+    payload = (await response.json()) as ApiResponse<T> & {
+      message?: string | string[];
+    };
+  } catch {
+    payload = null;
+  }
+  if (!response.ok) {
+    const message = Array.isArray(payload?.message)
+      ? payload.message.join(", ")
+      : payload?.message || fallbackError;
+    throw new ReviewApiError(message, response.status);
+  }
+  if (!payload) {
+    throw new ReviewApiError("Phản hồi từ máy chủ không hợp lệ.", response.status);
+  }
+  return payload.data;
+}
+
 export async function createReview(
   consultationId: string,
   input: ReviewInput,
@@ -73,46 +101,25 @@ export async function createReview(
       body: JSON.stringify(input),
     },
   );
-  const payload = (await response.json()) as ApiResponse<unknown> & {
-    message?: string | string[];
-  };
-  if (!response.ok) {
-    const message = Array.isArray(payload.message)
-      ? payload.message.join(", ")
-      : payload.message || "Không thể gửi đánh giá.";
-    throw new ReviewApiError(message, response.status);
-  }
-  return payload.data;
+  return readReviewPayload<unknown>(response, "Không thể gửi đánh giá.");
 }
 
 export async function getEligibleVisits() {
   const response = await authenticatedFetch("/me/reviews/eligible-visits");
-  const payload = (await response.json()) as ApiResponse<EligibleVisit[]> & {
-    message?: string | string[];
-  };
-  if (!response.ok) {
-    const message = Array.isArray(payload.message)
-      ? payload.message.join(", ")
-      : payload.message || "Không thể tải danh sách phiên khám.";
-    throw new ReviewApiError(message, response.status);
-  }
-  return payload.data;
+  return readReviewPayload<EligibleVisit[]>(
+    response,
+    "Không thể tải danh sách phiên khám.",
+  );
 }
 
 export async function getReview(consultationId: string) {
   const response = await authenticatedFetch(
     `/me/consultations/${consultationId}/review`,
   );
-  const payload = (await response.json()) as ApiResponse<ReviewDetails | null> & {
-    message?: string | string[];
-  };
-  if (!response.ok) {
-    const message = Array.isArray(payload.message)
-      ? payload.message.join(", ")
-      : payload.message || "Không thể tải đánh giá.";
-    throw new ReviewApiError(message, response.status);
-  }
-  return payload.data;
+  return readReviewPayload<ReviewDetails | null>(
+    response,
+    "Không thể tải đánh giá.",
+  );
 }
 
 export async function updateReview(
@@ -128,15 +135,9 @@ export async function updateReview(
       body: JSON.stringify(input),
     },
   );
-  const payload = (await response.json()) as ApiResponse<ReviewDetails> & {
-    message?: string | string[];
-  };
-  if (!response.ok) {
-    const message = Array.isArray(payload.message)
-      ? payload.message.join(", ")
-      : payload.message || "Không thể cập nhật đánh giá.";
-    throw new ReviewApiError(message, response.status);
-  }
-  return payload.data;
+  return readReviewPayload<ReviewDetails>(
+    response,
+    "Không thể cập nhật đánh giá.",
+  );
 }
 

@@ -47,7 +47,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   assertReady(): void {
     if (!this.client.isReady)
       throw new ServiceUnavailableException(
-        'OTP verification is temporarily unavailable',
+        'Redis service is temporarily unavailable',
       );
   }
 
@@ -65,7 +65,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       );
     } catch {
       throw new ServiceUnavailableException(
-        'OTP verification is temporarily unavailable',
+        'Redis service is temporarily unavailable',
       );
     }
   }

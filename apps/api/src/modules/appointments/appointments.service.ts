@@ -3,6 +3,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { getExpiredCheckInCutoff } from '../../common/utils/check-in-grace';
+import { getCurrentTime } from '../../common/utils/e2e-clock';
 import {
   AppointmentBookingSource,
   AppointmentStatus,
@@ -18,7 +20,6 @@ import { NotificationsService } from '../notifications/notifications.service';
 import type { Prisma } from '../../generated/prisma/client';
 import { UserRole } from '../../generated/prisma/enums';
 
-const MIN_BOOKING_NOTICE_HOURS = 2;
 const APPOINTMENT_CHANGE_CUTOFF_HOURS = 2;
 const MAX_RESCHEDULE_COUNT = 2;
 const ACTIVE_SLOT_SESSION_STATUSES = [
@@ -42,7 +43,7 @@ export class AppointmentsService {
 
   async book(input: BookAppointmentDto, user: CurrentUserDto) {
     const patient = await this.requirePatient(user.id);
-    const now = new Date();
+    const now = getCurrentTime();
 
     try {
       const appointmentId = await this.runWithSerializationRetry(() =>
@@ -118,11 +119,19 @@ export class AppointmentsService {
 
   async listMine(user: CurrentUserDto) {
     const patient = await this.requirePatient(user.id);
+    await this.repository.expireMissedCheckInsForPatient(
+      patient.id,
+      getExpiredCheckInCutoff(getCurrentTime()),
+    );
     return this.repository.findPatientAppointments(patient.id);
   }
 
   async getMine(id: string, user: CurrentUserDto) {
     const patient = await this.requirePatient(user.id);
+    await this.repository.expireMissedCheckInsForPatient(
+      patient.id,
+      getExpiredCheckInCutoff(getCurrentTime()),
+    );
     const appointment = await this.repository.findPatientAppointment(
       patient.id,
       id,
@@ -157,7 +166,7 @@ export class AppointmentsService {
           );
           if (!newSlot)
             throw new NotFoundException('New appointment slot not found');
-          this.assertBookableSlot(newSlot, new Date());
+          this.assertBookableSlot(newSlot, getCurrentTime());
           await this.assertSlotOutsideLeave(
             client,
             newSlot.doctorSchedule.doctorId,
@@ -219,7 +228,7 @@ export class AppointmentsService {
       });
       if (!appointment) throw new NotFoundException('Appointment not found');
       this.assertCancellableAppointment(appointment);
-      const cancelledAt = new Date();
+      const cancelledAt = getCurrentTime();
       await client.careSession.updateMany({
         where: {
           appointmentId: id,
@@ -322,12 +331,9 @@ export class AppointmentsService {
       slot.doctorSchedule.doctor.user.role.deletedAt !== null
     )
       throw new ConflictException('Appointment slot is not available');
-    if (
-      slot.startsAt.getTime() - now.getTime() <
-      MIN_BOOKING_NOTICE_HOURS * 3600000
-    )
+    if (slot.startsAt.getTime() <= now.getTime())
       throw new ConflictException(
-        'Appointment slot must be booked at least 2 hours in advance',
+        'Khung giờ khám đã qua hoặc đang diễn ra, vui lòng chọn khung giờ trống tiếp theo.',
       );
     if (slot.careSessions.length > 0)
       throw new ConflictException('Appointment slot is no longer available');
@@ -382,7 +388,7 @@ export class AppointmentsService {
         `Appointment cannot be ${action} in its current state`,
       );
     if (
-      session.appointmentSlot.startsAt.getTime() - Date.now() <
+      session.appointmentSlot.startsAt.getTime() - getCurrentTime().getTime() <
       APPOINTMENT_CHANGE_CUTOFF_HOURS * 3600000
     )
       throw new ConflictException(

@@ -156,7 +156,7 @@ export default function SpecialtiesPage() {
         )}
 
         <div className="mt-10">
-          <AiSymptomBanner />
+          <AiSymptomBanner specialties={specialties} />
         </div>
 
         <Journey />
