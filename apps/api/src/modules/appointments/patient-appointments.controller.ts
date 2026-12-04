@@ -1,3 +1,5 @@
+import { AuthPermission } from '../authentication/decorators/auth-permission.decorator';
+import { PermissionEnum } from '../authentication/constants/permissions.constant';
 import {
   Body,
   Controller,
@@ -43,8 +45,8 @@ export class PatientAppointmentsController {
       await this.schedulesService.availability({
         dateFrom: date,
         dateTo: date,
-        page: 1,
-        limit: 50,
+        page: query.page,
+        limit: query.limit,
         ...(query.doctorId ? { doctorId: query.doctorId } : {}),
         ...(query.specialtyId ? { specialtyId: query.specialtyId } : {}),
       }),
@@ -52,6 +54,7 @@ export class PatientAppointmentsController {
   }
 
   @Post('me/appointments')
+  @AuthPermission(PermissionEnum.APPOINTMENTS_WRITE_ME)
   async book(
     @Body() input: BookAppointmentDto,
     @CurrentUser() user: CurrentUserDto,
@@ -60,11 +63,13 @@ export class PatientAppointmentsController {
   }
 
   @Get('me/appointments')
+  @AuthPermission(PermissionEnum.APPOINTMENTS_READ_ME)
   async list(@CurrentUser() user: CurrentUserDto) {
     return new ApiResponseDto(await this.appointmentsService.listMine(user));
   }
 
   @Get('me/appointments/:id')
+  @AuthPermission(PermissionEnum.APPOINTMENTS_READ_ME)
   async get(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @CurrentUser() user: CurrentUserDto,
@@ -73,6 +78,7 @@ export class PatientAppointmentsController {
   }
 
   @Post('me/appointments/:id/reschedule')
+  @AuthPermission(PermissionEnum.APPOINTMENTS_WRITE_ME)
   async reschedule(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() input: RescheduleAppointmentDto,
@@ -84,6 +90,7 @@ export class PatientAppointmentsController {
   }
 
   @Post('me/appointments/:id/cancel')
+  @AuthPermission(PermissionEnum.APPOINTMENTS_WRITE_ME)
   async cancel(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() input: CancelAppointmentDto,

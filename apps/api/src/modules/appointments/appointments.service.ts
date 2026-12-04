@@ -13,6 +13,10 @@ import type { BookAppointmentDto } from './dto/patient/book-appointment.dto';
 import type { CancelAppointmentDto } from './dto/patient/cancel-appointment.dto';
 import type { RescheduleAppointmentDto } from './dto/patient/reschedule-appointment.dto';
 import { AppointmentsRepository } from './appointments.repository';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import type { Prisma } from '../../generated/prisma/client';
+import { UserRole } from '../../generated/prisma/enums';
 
 const MIN_BOOKING_NOTICE_HOURS = 2;
 const APPOINTMENT_CHANGE_CUTOFF_HOURS = 2;
@@ -30,15 +34,19 @@ const ACTIVE_SLOT_SESSION_STATUSES = [
 
 @Injectable()
 export class AppointmentsService {
-  constructor(private readonly repository: AppointmentsRepository) {}
+  constructor(
+    private readonly repository: AppointmentsRepository,
+    private readonly audit: AuditLogsService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   async book(input: BookAppointmentDto, user: CurrentUserDto) {
     const patient = await this.requirePatient(user.id);
     const now = new Date();
 
     try {
-      const appointmentId = await this.repository.transaction(
-        async (client) => {
+      const appointmentId = await this.runWithSerializationRetry(() =>
+        this.repository.transaction(async (client) => {
           const slot = await this.repository.findSlotForBooking(
             input.appointmentSlotId,
             client,
@@ -91,8 +99,14 @@ export class AppointmentsService {
             client,
           );
 
+          await this.recordChange(
+            client,
+            user,
+            'APPOINTMENT_CREATE',
+            appointment.id,
+          );
           return appointment.id;
-        },
+        }),
       );
       return this.repository.findPatientAppointment(patient.id, appointmentId);
     } catch (error) {
@@ -124,64 +138,69 @@ export class AppointmentsService {
   ) {
     const patient = await this.requirePatient(user.id);
     try {
-      return await this.repository.transaction(async (client) => {
-        const appointment = await client.appointment.findFirst({
-          where: { id, patientId: patient.id },
-          include: { careSessions: { include: { appointmentSlot: true } } },
-        });
-        if (!appointment) throw new NotFoundException('Appointment not found');
-        this.assertRescheduleableAppointment(appointment);
+      return await this.runWithSerializationRetry(() =>
+        this.repository.transaction(async (client) => {
+          const appointment = await client.appointment.findFirst({
+            where: { id, patientId: patient.id },
+            include: { careSessions: { include: { appointmentSlot: true } } },
+          });
+          if (!appointment)
+            throw new NotFoundException('Appointment not found');
+          this.assertRescheduleableAppointment(appointment);
 
-        const session = appointment.careSessions[0];
-        if (!session)
-          throw new ConflictException('Appointment session not found');
-        const newSlot = await this.repository.findSlotForBooking(
-          input.newAppointmentSlotId,
-          client,
-        );
-        if (!newSlot)
-          throw new NotFoundException('New appointment slot not found');
-        this.assertBookableSlot(newSlot, new Date());
-        await this.assertSlotOutsideLeave(
-          client,
-          newSlot.doctorSchedule.doctorId,
-          newSlot.startsAt,
-          newSlot.endsAt,
-        );
-
-        const overlapping = await client.careSession.count({
-          where: {
-            id: { not: session.id },
-            appointment: {
-              patientId: patient.id,
-              status: AppointmentStatus.CONFIRMED,
-            },
-            status: { in: [...ACTIVE_SLOT_SESSION_STATUSES] },
-            appointmentSlot: {
-              startsAt: { lt: newSlot.endsAt },
-              endsAt: { gt: newSlot.startsAt },
-            },
-          },
-        });
-        if (overlapping > 0)
-          throw new ConflictException(
-            'Patient already has an overlapping appointment',
+          const session = appointment.careSessions[0];
+          if (!session)
+            throw new ConflictException('Appointment session not found');
+          const newSlot = await this.repository.findSlotForBooking(
+            input.newAppointmentSlotId,
+            client,
+          );
+          if (!newSlot)
+            throw new NotFoundException('New appointment slot not found');
+          this.assertBookableSlot(newSlot, new Date());
+          await this.assertSlotOutsideLeave(
+            client,
+            newSlot.doctorSchedule.doctorId,
+            newSlot.startsAt,
+            newSlot.endsAt,
           );
 
-        await this.repository.updateCareSession(
-          session.id,
-          {
-            appointmentSlotId: newSlot.id,
-            specialtyId: newSlot.doctorSchedule.doctor.specialtyId,
-          },
-          client,
-        );
-        return this.repository.updateAppointment(
-          id,
-          { rescheduleCount: { increment: 1 } },
-          client,
-        );
-      });
+          const overlapping = await client.careSession.count({
+            where: {
+              id: { not: session.id },
+              appointment: {
+                patientId: patient.id,
+                status: AppointmentStatus.CONFIRMED,
+              },
+              status: { in: [...ACTIVE_SLOT_SESSION_STATUSES] },
+              appointmentSlot: {
+                startsAt: { lt: newSlot.endsAt },
+                endsAt: { gt: newSlot.startsAt },
+              },
+            },
+          });
+          if (overlapping > 0)
+            throw new ConflictException(
+              'Patient already has an overlapping appointment',
+            );
+
+          await this.repository.updateCareSession(
+            session.id,
+            {
+              appointmentSlotId: newSlot.id,
+              specialtyId: newSlot.doctorSchedule.doctor.specialtyId,
+            },
+            client,
+          );
+          const updated = await this.repository.updateAppointment(
+            id,
+            { rescheduleCount: { increment: 1 } },
+            client,
+          );
+          await this.recordChange(client, user, 'APPOINTMENT_RESCHEDULE', id);
+          return updated;
+        }),
+      );
     } catch (error) {
       if (this.isUniqueConstraintError(error))
         throw new ConflictException(
@@ -208,7 +227,7 @@ export class AppointmentsService {
         },
         data: { status: CareSessionStatus.CANCELLED },
       });
-      return this.repository.updateAppointment(
+      const updated = await this.repository.updateAppointment(
         id,
         {
           status: AppointmentStatus.CANCELLED,
@@ -218,6 +237,8 @@ export class AppointmentsService {
         },
         client,
       );
+      await this.recordChange(client, user, 'APPOINTMENT_CANCEL', id);
+      return updated;
     });
   }
 
@@ -225,6 +246,41 @@ export class AppointmentsService {
     const patient = await this.repository.findPatientByUserId(userId);
     if (!patient) throw new NotFoundException('Patient profile not found');
     return patient;
+  }
+
+  private async recordChange(
+    tx: Prisma.TransactionClient,
+    user: CurrentUserDto,
+    actionCode: string,
+    appointmentId: string,
+  ) {
+    const title = {
+      APPOINTMENT_CREATE: 'Đặt lịch thành công',
+      APPOINTMENT_RESCHEDULE: 'Lịch khám đã được thay đổi',
+      APPOINTMENT_CANCEL: 'Lịch khám đã được hủy',
+    }[actionCode]!;
+    await this.audit.record(
+      {
+        actor: {
+          type: 'USER',
+          id: user.id,
+          name: user.name,
+          role: user.role as UserRole,
+        },
+        actionCode,
+        module: 'APPOINTMENTS',
+        targetType: 'APPOINTMENT',
+        targetId: appointmentId,
+        result: 'SUCCESS',
+      },
+      tx,
+    );
+    await this.notifications.notifyAppointmentChange(
+      tx,
+      appointmentId,
+      actionCode,
+      title,
+    );
   }
 
   private async assertSlotOutsideLeave(
@@ -238,7 +294,7 @@ export class AppointmentsService {
         doctorId,
         status: { in: ['RESOLVING', 'APPROVED'] },
         startsAt: { lt: endsAt },
-        endsAt: { gt: startsAt },
+        OR: [{ endsAt: null }, { endsAt: { gt: startsAt } }],
       },
     });
     if (conflictingLeave > 0)
@@ -254,7 +310,17 @@ export class AppointmentsService {
     Awaited<ReturnType<AppointmentsRepository['findSlotForBooking']>>
   > {
     if (!slot) throw new NotFoundException('Appointment slot not found');
-    if (slot.isBlocked || slot.doctorSchedule.status !== 'PUBLISHED')
+    if (
+      slot.isBlocked ||
+      slot.doctorSchedule.status !== 'PUBLISHED' ||
+      !slot.doctorSchedule.doctor.isActive ||
+      !slot.doctorSchedule.doctor.specialty.isActive ||
+      slot.doctorSchedule.doctor.user.status !== 'ACTIVE' ||
+      slot.doctorSchedule.doctor.user.deletedAt !== null ||
+      slot.doctorSchedule.doctor.user.role?.name !== 'DOCTOR' ||
+      slot.doctorSchedule.doctor.user.role.status !== 'ACTIVE' ||
+      slot.doctorSchedule.doctor.user.role.deletedAt !== null
+    )
       throw new ConflictException('Appointment slot is not available');
     if (
       slot.startsAt.getTime() - now.getTime() <
@@ -304,6 +370,10 @@ export class AppointmentsService {
   ) {
     if (appointment.status !== AppointmentStatus.CONFIRMED)
       throw new ConflictException(`Appointment cannot be ${action}`);
+    if (appointment.careSessions.length !== 1)
+      throw new ConflictException(
+        'Please contact reception to change an appointment with multiple care sessions',
+      );
     const session = appointment.careSessions[0];
     if (!session?.appointmentSlot)
       throw new ConflictException('Appointment slot not found');
@@ -331,5 +401,21 @@ export class AppointmentsService {
     if (typeof error !== 'object' || error === null || !('code' in error))
       return false;
     return (error as { code?: unknown }).code === 'P2002';
+  }
+
+  private async runWithSerializationRetry<T>(
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await operation();
+      } catch (error) {
+        const code =
+          typeof error === 'object' && error !== null && 'code' in error
+            ? (error as { code?: unknown }).code
+            : undefined;
+        if (code !== 'P2034' || attempt >= 3) throw error;
+      }
+    }
   }
 }
