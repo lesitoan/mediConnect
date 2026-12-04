@@ -35,10 +35,11 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
 
 export async function requestPasswordReset(identifier: string) {
   const contact = identifier.trim();
+  const normalizedPhone = contact.replace(/[\s-]+/g, "");
   return request<OtpChallenge>("/authentication/forgot_password", {
     method: "POST",
     body: JSON.stringify(
-      contact.includes("@") ? { email: contact } : { phone: contact },
+      contact.includes("@") ? { email: contact } : { phone: normalizedPhone },
     ),
   });
 }

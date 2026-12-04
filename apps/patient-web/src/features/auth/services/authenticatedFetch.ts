@@ -1,3 +1,4 @@
+import { getSessionActivity } from "../sessionActivity";
 import { clearStoredSession } from "../sessionStore";
 
 const API_URL =
@@ -30,10 +31,15 @@ export async function authenticatedFetch(
     fetch(`${API_URL}${path}`, {
       ...init,
       credentials: "include",
+      headers: new Headers({ ...Object.fromEntries(new Headers(init?.headers)), "X-Session-Activity": getSessionActivity() }),
     });
 
   let response = await request();
-  if (response.status !== 401 || path.startsWith("/authentication/")) {
+  const isPublicAuthPath =
+    path.startsWith("/authentication/") &&
+    path !== "/authentication/change_password" &&
+    path !== "/authentication/logout";
+  if (response.status !== 401 || isPublicAuthPath) {
     return response;
   }
 

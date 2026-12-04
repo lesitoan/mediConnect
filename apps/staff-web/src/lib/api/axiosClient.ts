@@ -1,3 +1,4 @@
+import { getSessionActivity } from "@/features/auth/sessionActivity";
 import axios, { type InternalAxiosRequestConfig } from "axios";
 
 const API_BASE_URL =
@@ -20,6 +21,7 @@ let refreshRequest: Promise<void> | null = null;
 
 axiosClient.interceptors.request.use((config: SessionRequestConfig) => {
   config.sessionVersion = sessionVersion;
+  config.headers.set("X-Session-Activity", getSessionActivity());
   return config;
 });
 
@@ -59,7 +61,13 @@ axiosClient.interceptors.response.use(
             refreshRequest = null;
           });
       }
-      await refreshRequest;
+      try { await refreshRequest; }
+      catch (refreshError) {
+        if (axios.isAxiosError(refreshError) && refreshError.response?.status === 401 && typeof window !== "undefined") {
+          window.dispatchEvent(new Event("mc-session-expired"));
+        }
+        throw refreshError;
+      }
     }
     return axiosClient.request(config);
   },

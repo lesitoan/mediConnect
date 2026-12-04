@@ -127,10 +127,11 @@ export async function authenticatePatient(
   password: string,
 ) {
   const contact = identifier.trim();
+  const normalizedPhone = contact.replace(/[\s-]+/g, "");
   await request("/authentication/login", {
     method: "POST",
     body: JSON.stringify({
-      ...(contact.includes("@") ? { email: contact } : { phone: contact }),
+      ...(contact.includes("@") ? { email: contact } : { phone: normalizedPhone }),
       password,
       clientType: "WEB",
     }),

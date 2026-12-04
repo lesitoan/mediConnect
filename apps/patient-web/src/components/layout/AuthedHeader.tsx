@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { watchSessionIdle } from "@/features/auth/sessionActivity";
 import { clearSession, type SessionUser } from "@/features/auth/useAuth";
 import { logoutPatient } from "@/features/auth/services/authService";
 import { openAiChat } from "./aiChat";
@@ -48,6 +49,11 @@ export default function AuthedHeader({ user }: { user: SessionUser }) {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => watchSessionIdle(() => {
+    clearSession();
+    window.location.replace(`/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+  }), []);
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
