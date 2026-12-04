@@ -10,7 +10,7 @@ import {
   useGetAuthUserQuery,
   useLogoutMutation,
 } from "@/features/auth/services/authApi";
-import { NotificationsPopover } from "@/features/notifications/components/NotificationsPopover";
+import { NotificationsMenu } from "@/features/notifications/components/NotificationsMenu";
 import { getInitials } from "@/lib/utils";
 import { useAppDispatch } from "@/lib/redux/hooks";
 import { baseApi } from "@/lib/redux/baseApi";
@@ -100,7 +100,7 @@ export function StaffHeader({ onToggleSidebar }: StaffHeaderProps) {
 
         <nav
           aria-label="Breadcrumb"
-          className="flex items-center gap-2 text-caption"
+          className="hidden items-center gap-2 text-caption md:flex"
         >
           <span className="font-medium text-muted">Tổng quan</span>
           <ChevronRight className="size-3 text-muted" />
@@ -110,11 +110,10 @@ export function StaffHeader({ onToggleSidebar }: StaffHeaderProps) {
         </nav>
       </div>
 
-      <div className="flex items-center gap-3.5">
-        <NotificationsPopover role={currentUser?.role} />
-
-        <div className="h-5 w-px bg-border-strong" />
-
+      <div className="flex items-center gap-2 sm:gap-3.5">
+        {currentUser && (
+          <NotificationsMenu key={currentUser.id} role={currentUser.role} />
+        )}
         <div className="flex items-center gap-2.5 rounded-app-lg border border-border bg-background/60 px-2.5 py-1">
           <div className="flex size-7.5 items-center justify-center rounded-full bg-primary text-label font-bold text-primary-foreground shadow-xs">
             {initials}

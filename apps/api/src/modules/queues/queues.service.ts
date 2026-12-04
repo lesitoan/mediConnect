@@ -333,10 +333,6 @@ export class QueuesService {
     return this.withDatabaseErrors(async () => {
       const { dateStart } = this.dateRange(query.date);
       const currentDoctorId = await this.currentDoctorId(user);
-      if (user.role === 'RECEPTIONIST' && !query.doctorId)
-        throw new BadRequestException(
-          'Lễ tân phải chọn bác sĩ để xem hàng chờ.',
-        );
       const doctorId = currentDoctorId ?? query.doctorId;
       const search = query.search?.trim();
       const numberSearch = search?.match(/\d+/)?.[0];

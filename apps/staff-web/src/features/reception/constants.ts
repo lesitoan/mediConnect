@@ -3,6 +3,7 @@ import type {
 } from "./types/receptionTypes";
 
 export const PAGE_SIZE_OPTIONS = [5, 10, 20] as const;
+export const RECEPTION_POLL_INTERVAL_MS = 5_000;
 
 export const DEFAULT_RECEPTION_FILTERS: ReceptionFilterValues = {
   tab: "ALL",
