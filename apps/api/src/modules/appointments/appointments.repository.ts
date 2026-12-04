@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client';
 import { CareSessionStatus } from '../../generated/prisma/enums';
 import { PrismaService } from '../database/services/prisma.service';
+import { InvoiceQueriesService } from '../invoices/invoice-queries.service';
 
 type DatabaseClient = PrismaService | Prisma.TransactionClient;
 
@@ -32,7 +33,8 @@ const APPOINTMENT_INCLUDE = {
     include: {
       specialty: true,
       consultation: {
-        include: {
+        select: {
+          id: true,
           review: true,
         },
       },
@@ -60,7 +62,10 @@ const APPOINTMENT_INCLUDE = {
 
 @Injectable()
 export class AppointmentsRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly invoices: InvoiceQueriesService,
+  ) {}
 
   findPatientByUserId(userId: string) {
     return this.prisma.patient.findUnique({ where: { userId } });
@@ -79,25 +84,89 @@ export class AppointmentsRepository {
           select: { id: true },
         },
         doctorSchedule: {
-          include: { doctor: { include: DOCTOR_PUBLIC_INCLUDE } },
+          include: {
+            doctor: {
+              include: {
+                user: {
+                  select: {
+                    id: true,
+                    fullName: true,
+                    status: true,
+                    deletedAt: true,
+                    role: {
+                      select: { name: true, status: true, deletedAt: true },
+                    },
+                  },
+                },
+                specialty: true,
+              },
+            },
+          },
         },
       },
     });
   }
 
   findPatientAppointments(patientId: string) {
-    return this.prisma.appointment.findMany({
-      where: { patientId },
-      include: APPOINTMENT_INCLUDE,
-      orderBy: { createdAt: 'desc' },
-    });
+    return this.prisma.$transaction(
+      async (tx) => {
+        const appointments = await tx.appointment.findMany({
+          where: { patientId },
+          include: APPOINTMENT_INCLUDE,
+          orderBy: { createdAt: 'desc' },
+        });
+        return this.withBalances(appointments, tx);
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
   }
 
   findPatientAppointment(patientId: string, appointmentId: string) {
-    return this.prisma.appointment.findFirst({
-      where: { id: appointmentId, patientId },
-      include: APPOINTMENT_INCLUDE,
-    });
+    return this.prisma.$transaction(
+      async (tx) => {
+        const appointment = await tx.appointment.findFirst({
+          where: { id: appointmentId, patientId },
+          include: APPOINTMENT_INCLUDE,
+        });
+        return appointment
+          ? (await this.withBalances([appointment], tx))[0]
+          : null;
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+
+  private async withBalances(
+    appointments: Prisma.AppointmentGetPayload<{
+      include: typeof APPOINTMENT_INCLUDE;
+    }>[],
+    tx: Prisma.TransactionClient,
+  ) {
+    const balances = new Map(
+      (
+        await this.invoices.summaries(
+          tx,
+          appointments.flatMap((item) =>
+            item.invoices.map((invoice) => invoice.id),
+          ),
+        )
+      ).map((item) => [item.id, item]),
+    );
+    return appointments.map((item) => ({
+      ...item,
+      invoices: item.invoices.map((invoice) => {
+        const balance = balances.get(invoice.id)!;
+        return {
+          ...invoice,
+          receivedAmount: balance.receivedAmount,
+          refundedAmount: balance.refundedAmount,
+          outstandingAmount: balance.outstandingAmount,
+          overpaidAmount: balance.overpaidAmount,
+          paymentStatus: balance.paymentStatus,
+          hasPendingReconciliation: balance.hasPendingReconciliation,
+        };
+      }),
+    }));
   }
 
   createAppointment(
