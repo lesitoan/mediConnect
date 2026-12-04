@@ -110,6 +110,11 @@ export function DoctorDetailsDrawer({
                 <p className="mt-1 text-body text-muted">
                   {doctor.doctorCode} · {doctor.specialty.name}
                 </p>
+                <p className="mt-1 text-caption text-muted">
+                  {doctor.reviewCount
+                    ? `${doctor.averageRating?.toFixed(1)}/5 từ ${doctor.reviewCount} đánh giá bệnh nhân`
+                    : "Chưa có đánh giá bệnh nhân"}
+                </p>
               </div>
               <Tabs
                 value={activeTab}
