@@ -139,7 +139,7 @@ export function DoctorManagementView() {
           </Button>
         </div>
       )}
-      {current.isFetching ? (
+      {current.isLoading || (current.isFetching && !current.currentData) ? (
         <p
           role="status"
           className="rounded-app-xl bg-surface p-8 text-center text-muted"

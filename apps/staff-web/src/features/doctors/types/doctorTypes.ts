@@ -13,6 +13,8 @@ export interface Doctor {
   avatarUrl: string | null;
   isActive: boolean;
   isPaused: boolean;
+  averageRating?: number | null;
+  reviewCount?: number;
   user: {
     fullName: string;
     email: string | null;

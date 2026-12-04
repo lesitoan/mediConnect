@@ -129,11 +129,19 @@ export function DoctorCard({
         </div>
         <div
           className="flex items-center justify-end gap-1"
-          aria-label="Đánh giá chưa cập nhật"
+          aria-label={
+            doctor.reviewCount
+              ? `${doctor.averageRating?.toFixed(1)}/5 từ ${doctor.reviewCount} đánh giá`
+              : "Chưa có đánh giá"
+          }
         >
           <dt className="sr-only">Đánh giá từ bệnh nhân</dt>
           <Star aria-hidden="true" className="size-4 fill-rating text-rating" />
-          <dd className="text-heading font-bold">—</dd>
+          <dd className="text-caption font-semibold">
+            {doctor.reviewCount
+              ? `${doctor.averageRating?.toFixed(1)}/5 (${doctor.reviewCount})`
+              : "Chưa có đánh giá"}
+          </dd>
         </div>
       </dl>
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-border pt-3">
