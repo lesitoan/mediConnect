@@ -1,3 +1,5 @@
+import { AuthPermission } from '../authentication/decorators/auth-permission.decorator';
+import { PermissionEnum } from '../authentication/constants/permissions.constant';
 import {
   Controller,
   Body,
@@ -32,6 +34,7 @@ export class QueuesController {
   @Get('board')
   @ApiOperation({ summary: 'Lấy bảng hàng chờ khám theo bác sĩ' })
   @ApiResponse({ status: 200, description: 'Bảng hàng chờ theo ngày' })
+  @AuthPermission(PermissionEnum.RECEPTION_QUEUES_READ)
   async board(
     @Query() query: QueueBoardQueryDto,
     @CurrentUser() user: CurrentUserDto,
@@ -44,6 +47,7 @@ export class QueuesController {
   @ApiOperation({ summary: 'Gọi bệnh nhân đứng đầu hàng chờ của bác sĩ' })
   @ApiParam({ name: 'careSessionId', format: 'uuid' })
   @ApiResponse({ status: 409, description: 'Lượt không thể được gọi' })
+  @AuthPermission(PermissionEnum.RECEPTION_QUEUES_WRITE)
   async call(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -62,6 +66,7 @@ export class QueuesController {
     status: 409,
     description: 'Lượt chưa đủ điều kiện hoặc đã thay đổi',
   })
+  @AuthPermission(PermissionEnum.RECEPTION_QUEUES_WRITE)
   async skip(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -77,6 +82,7 @@ export class QueuesController {
   @ApiOperation({ summary: 'Đưa lượt bị bỏ qua trở lại hàng chờ thường' })
   @ApiParam({ name: 'careSessionId', format: 'uuid' })
   @ApiResponse({ status: 409, description: 'Lượt không thể đưa trở lại' })
+  @AuthPermission(PermissionEnum.RECEPTION_QUEUES_WRITE)
   async restore(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -92,6 +98,7 @@ export class QueuesController {
   @ApiOperation({ summary: 'Bắt đầu phiên khám đã được gọi' })
   @ApiParam({ name: 'careSessionId', format: 'uuid' })
   @ApiResponse({ status: 409, description: 'Lượt không thể bắt đầu' })
+  @AuthPermission(PermissionEnum.CONSULTATIONS_WRITE)
   async start(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -107,6 +114,7 @@ export class QueuesController {
   @ApiOperation({ summary: 'Hoàn thành phiên khám đang thực hiện' })
   @ApiParam({ name: 'careSessionId', format: 'uuid' })
   @ApiResponse({ status: 409, description: 'Lượt không thể hoàn thành' })
+  @AuthPermission(PermissionEnum.CONSULTATIONS_WRITE)
   async complete(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -122,6 +130,7 @@ export class QueuesController {
   @ApiOperation({ summary: 'Xem trạng thái lượt khám trong hàng chờ' })
   @ApiParam({ name: 'careSessionId', format: 'uuid' })
   @ApiQuery({ name: 'date', required: false, example: '2026-10-31' })
+  @AuthPermission(PermissionEnum.RECEPTION_QUEUES_READ)
   async status(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,

@@ -120,6 +120,7 @@ export class DiagnosticResultsService {
   ) {}
 
   async list(date: string | undefined, user: CurrentUserDto) {
+    await this.assertAccess(user);
     const examinations = await this.examinations.listDiagnosticQueue(
       date,
       user,
@@ -153,9 +154,10 @@ export class DiagnosticResultsService {
     expectedUpdatedAt: string,
     user: CurrentUserDto,
   ) {
-    this.assertAccess(user);
+    await this.assertAccess(user, careSessionId);
     return this.prisma.$transaction(
       async (tx) => {
+        await this.examinations.assertDiagnosticAccess(careSessionId, user, tx);
         const session = await tx.careSession.findUnique({
           where: { id: careSessionId },
           include: { consultation: true },
@@ -231,9 +233,10 @@ export class DiagnosticResultsService {
     dto: SaveDiagnosticResultDraftDto,
     user: CurrentUserDto,
   ) {
-    this.assertAccess(user);
+    await this.assertAccess(user, careSessionId);
     return this.prisma.$transaction(
       async (tx) => {
+        await this.examinations.assertDiagnosticAccess(careSessionId, user, tx);
         const session = await tx.careSession.findUnique({
           where: { id: careSessionId },
           include: { consultation: true },
@@ -279,7 +282,7 @@ export class DiagnosticResultsService {
     uploads: DiagnosticResultUpload[],
     user: CurrentUserDto,
   ) {
-    this.assertAccess(user);
+    await this.assertAccess(user, careSessionId);
     if (!uploads.length)
       throw new BadRequestException('Chưa chọn ảnh kết quả.');
     if (uploads.length > MAX_DIAGNOSTIC_IMAGES)
@@ -290,6 +293,11 @@ export class DiagnosticResultsService {
       for (const upload of uploads) stored.push(await this.files.store(upload));
       const saved = await this.prisma.$transaction(
         async (tx) => {
+          await this.examinations.assertDiagnosticAccess(
+            careSessionId,
+            user,
+            tx,
+          );
           const session = await tx.careSession.findUnique({
             where: { id: careSessionId },
             include: { consultation: true },
@@ -383,7 +391,7 @@ export class DiagnosticResultsService {
     dto: DiagnosticOrderActionDto,
     user: CurrentUserDto,
   ) {
-    this.assertAccess(user);
+    await this.assertAccess(user, careSessionId);
     const sessionRecord = await this.prisma.careSession.findUnique({
       where: { id: careSessionId },
       include: { consultation: true },
@@ -414,88 +422,80 @@ export class DiagnosticResultsService {
         entry.id === fileId && matchesOrderRef(matchedOrder, entry.orderRef),
     );
     if (!targetFile) throw new NotFoundException('Không tìm thấy tệp kết quả.');
-    const buffer = await this.files.read(targetFile.id, targetFile.mimeType);
-    await this.files.remove(targetFile.id, targetFile.mimeType);
 
+    const { updatedAt, removedFile } = await this.prisma.$transaction(
+      async (tx) => {
+        await this.examinations.assertDiagnosticAccess(careSessionId, user, tx);
+        const session = await tx.careSession.findUnique({
+          where: { id: careSessionId },
+          include: { consultation: true },
+        });
+        if (!session) throw new NotFoundException('Không tìm thấy lượt khám.');
+        this.assertSessionCanReceive(session.status, session.consultation);
+        this.assertExpectedVersion(
+          session.consultation.updatedAt,
+          dto.expectedUpdatedAt,
+        );
+        const currentData = readLabData(session.consultation.labOrderNotes);
+        const currentOrders = readOrders(currentData);
+        const currentOrderIndex = findOrderIndex(currentOrders, dto.orderRef);
+        if (currentOrderIndex < 0)
+          throw new BadRequestException(
+            'orderRef does not match an ordered service',
+          );
+        const currentOrder = currentOrders[currentOrderIndex];
+        if (getOrderStatus(currentData, currentOrder) !== 'IN_PROGRESS')
+          throw new ConflictException('Chỉ có thể xóa ảnh của bản nháp.');
+        const currentFiles = readFiles(currentData);
+        const currentFile = currentFiles.find(
+          (entry) =>
+            entry.id === fileId &&
+            matchesOrderRef(currentOrder, entry.orderRef),
+        );
+        if (!currentFile)
+          throw new NotFoundException('Không tìm thấy tệp kết quả.');
+        const updated = await tx.consultation.update({
+          where: { id: session.consultation.id },
+          data: {
+            labOrderNotes: JSON.stringify({
+              ...currentData,
+              resultFiles: currentFiles.filter((entry) => entry.id !== fileId),
+            }),
+          },
+        });
+        await this.auditLogs.record(
+          {
+            actor: {
+              type: 'USER',
+              id: user.id,
+              name: user.name,
+              role: user.role as UserRole,
+            },
+            actionCode: 'DIAGNOSTIC_RESULT_FILE_REMOVED',
+            module: 'DIAGNOSTIC_RESULTS',
+            targetType: 'CARE_SESSION',
+            targetId: careSessionId,
+            result: AuditLogResult.SUCCESS,
+            after: { orderRef: dto.orderRef, fileId },
+          },
+          tx,
+        );
+        return {
+          updatedAt: updated.updatedAt.toISOString(),
+          removedFile: { id: currentFile.id, mimeType: currentFile.mimeType },
+        };
+      },
+      { isolationLevel: 'Serializable', timeout: 15000 },
+    );
     try {
-      const updatedAt = await this.prisma.$transaction(
-        async (tx) => {
-          const session = await tx.careSession.findUnique({
-            where: { id: careSessionId },
-            include: { consultation: true },
-          });
-          if (!session)
-            throw new NotFoundException('Không tìm thấy lượt khám.');
-          this.assertSessionCanReceive(session.status, session.consultation);
-          this.assertExpectedVersion(
-            session.consultation.updatedAt,
-            dto.expectedUpdatedAt,
-          );
-          const currentData = readLabData(session.consultation.labOrderNotes);
-          const currentOrders = readOrders(currentData);
-          const currentOrderIndex = findOrderIndex(currentOrders, dto.orderRef);
-          if (currentOrderIndex < 0)
-            throw new BadRequestException(
-              'orderRef does not match an ordered service',
-            );
-          const currentOrder = currentOrders[currentOrderIndex];
-          if (getOrderStatus(currentData, currentOrder) !== 'IN_PROGRESS')
-            throw new ConflictException('Chỉ có thể xóa ảnh của bản nháp.');
-          const currentFiles = readFiles(currentData);
-          const currentFile = currentFiles.find(
-            (entry) =>
-              entry.id === fileId &&
-              matchesOrderRef(currentOrder, entry.orderRef),
-          );
-          if (!currentFile)
-            throw new NotFoundException('Không tìm thấy tệp kết quả.');
-          const updated = await tx.consultation.update({
-            where: { id: session.consultation.id },
-            data: {
-              labOrderNotes: JSON.stringify({
-                ...currentData,
-                resultFiles: currentFiles.filter(
-                  (entry) => entry.id !== fileId,
-                ),
-              }),
-            },
-          });
-          await this.auditLogs.record(
-            {
-              actor: {
-                type: 'USER',
-                id: user.id,
-                name: user.name,
-                role: user.role as UserRole,
-              },
-              actionCode: 'DIAGNOSTIC_RESULT_FILE_REMOVED',
-              module: 'DIAGNOSTIC_RESULTS',
-              targetType: 'CARE_SESSION',
-              targetId: careSessionId,
-              result: AuditLogResult.SUCCESS,
-              after: { orderRef: dto.orderRef, fileId },
-            },
-            tx,
-          );
-          return updated.updatedAt.toISOString();
-        },
-        { isolationLevel: 'Serializable', timeout: 15000 },
+      await this.files.remove(removedFile.id, removedFile.mimeType);
+    } catch (cleanupError) {
+      this.logger.warn(
+        `Failed to delete diagnostic result file ${removedFile.id} after DB commit; orphan cleanup required`,
+        cleanupError instanceof Error ? cleanupError.stack : undefined,
       );
-      return { updatedAt };
-    } catch (error) {
-      try {
-        await this.files.restore(targetFile.id, targetFile.mimeType, buffer);
-      } catch (restoreError) {
-        this.logger.error(
-          `Failed to restore diagnostic result file ${targetFile.id}`,
-          restoreError instanceof Error ? restoreError.stack : undefined,
-        );
-        throw new InternalServerErrorException(
-          'Không thể khôi phục tệp kết quả sau khi xóa thất bại.',
-        );
-      }
-      throw error;
     }
+    return { updatedAt };
   }
 
   async readFile(
@@ -504,7 +504,7 @@ export class DiagnosticResultsService {
     fileId: string,
     user: CurrentUserDto,
   ) {
-    this.assertAccess(user);
+    await this.assertAccess(user, careSessionId);
     const session = await this.prisma.careSession.findUnique({
       where: { id: careSessionId },
       include: { consultation: true },
@@ -534,7 +534,7 @@ export class DiagnosticResultsService {
     dto: RecordLabResultDto,
     user: CurrentUserDto,
   ) {
-    this.assertAccess(user);
+    await this.assertAccess(user, careSessionId);
     const session = await this.prisma.careSession.findUnique({
       where: { id: careSessionId },
       include: { consultation: true },
@@ -563,14 +563,14 @@ export class DiagnosticResultsService {
     return this.examinations.recordLabResult(careSessionId, dto, user);
   }
 
-  private assertAccess(user: CurrentUserDto): void {
-    // shortcut: no LAB_TECH role yet; DOCTOR/RECEPTIONIST/ADMIN share CLS queue until a dedicated CLS role is added.
-    if (
-      user.role !== UserRole.DOCTOR &&
-      user.role !== UserRole.ADMIN &&
-      user.role !== UserRole.RECEPTIONIST
-    )
+  private async assertAccess(
+    user: CurrentUserDto,
+    careSessionId?: string,
+  ): Promise<void> {
+    if (user.role !== UserRole.DOCTOR && user.role !== UserRole.ADMIN)
       throw new ForbiddenException('Bạn không có quyền xử lý kết quả CLS.');
+    if (careSessionId)
+      await this.examinations.assertDiagnosticAccess(careSessionId, user);
   }
 
   private assertSessionCanReceive(

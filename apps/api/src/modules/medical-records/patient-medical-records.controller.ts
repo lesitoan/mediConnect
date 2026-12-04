@@ -46,7 +46,7 @@ export class PatientMedicalRecordsController {
     permissions: [PermissionEnum.MEDICAL_RECORDS_WRITE_ME],
   })
   @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'Khai bÃ¡o dá»‹ á»©ng cá»§a chÃ­nh mÃ¬nh' })
+  @ApiOperation({ summary: 'Khai báo dị ứng của chính mình' })
   async createAllergy(
     @Body() input: CreatePatientAllergyDto,
     @CurrentUser() user: CurrentUserDto,

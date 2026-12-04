@@ -605,6 +605,11 @@ export class QueuesService {
             throw new BadRequestException(
               missingFields.map((field) => `${field} is required`),
             );
+          if (this.hasPendingLabOrders(consultation?.labOrderNotes ?? null)) {
+            throw new ConflictException(
+              'Không thể hoàn thành phiên khám khi vẫn còn chỉ định cận lâm sàng chưa có kết quả.',
+            );
+          }
           const completedAt = getCurrentTime();
           await tx.careSession.update({
             where: { id: current.id },
@@ -795,8 +800,7 @@ export class QueuesService {
         where: { id: careSessionId },
         include: QUEUE_INCLUDE,
       });
-      if (!session)
-        throw new NotFoundException('Không tìm thấy lượt khám.');
+      if (!session) throw new NotFoundException('Không tìm thấy lượt khám.');
       this.assertDoctorAccess(
         user,
         session.appointmentSlot.doctorSchedule.doctor.userId,
@@ -883,8 +887,7 @@ export class QueuesService {
       where: { id: careSessionId },
       include: QUEUE_INCLUDE,
     });
-    if (!session)
-      throw new NotFoundException('Không tìm thấy lượt khám.');
+    if (!session) throw new NotFoundException('Không tìm thấy lượt khám.');
     return session;
   }
 
@@ -896,8 +899,7 @@ export class QueuesService {
       where: { id: careSessionId },
       include: QUEUE_INCLUDE,
     });
-    if (!session)
-      throw new NotFoundException('Không tìm thấy lượt khám.');
+    if (!session) throw new NotFoundException('Không tìm thấy lượt khám.');
     return session;
   }
 
@@ -1027,6 +1029,55 @@ export class QueuesService {
     this.throwQueueError(error);
   }
 
+  private hasPendingLabOrders(labOrderNotes: string | null): boolean {
+    if (!labOrderNotes?.trim()) return false;
+    try {
+      const parsed: unknown = JSON.parse(labOrderNotes);
+      if (typeof parsed === 'string') {
+        return parsed
+          .split(';')
+          .map((item) => item.trim())
+          .some(Boolean);
+      }
+      if (
+        typeof parsed !== 'object' ||
+        parsed === null ||
+        Array.isArray(parsed)
+      )
+        return false;
+      const record = parsed as Record<string, unknown>;
+      const orders = Array.isArray(record.orders) ? record.orders : [];
+      const results = Array.isArray(record.results) ? record.results : [];
+      return orders.some((entry) => {
+        if (typeof entry !== 'object' || entry === null || Array.isArray(entry))
+          return false;
+        const order = entry as Record<string, unknown>;
+        if (order.status === 'COMPLETED' || order.status === 'CANCELLED')
+          return false;
+        if (order.status === 'WAITING' || order.status === 'IN_PROGRESS')
+          return true;
+        const orderRef =
+          typeof order.orderRef === 'string' && order.orderRef
+            ? order.orderRef
+            : typeof order.service === 'string'
+              ? order.service
+              : '';
+        if (!orderRef) return false;
+        return !results.some((res) => {
+          if (typeof res !== 'object' || res === null || Array.isArray(res))
+            return false;
+          const r = res as Record<string, unknown>;
+          return r.orderRef === orderRef || r.orderRef === order.service;
+        });
+      });
+    } catch {
+      return labOrderNotes
+        .split(';')
+        .map((item) => item.trim())
+        .some(Boolean);
+    }
+  }
+
   private throwQueueError(error: unknown): never {
     if (
       error instanceof BadRequestException ||
@@ -1048,7 +1099,10 @@ export class QueuesService {
       if (code === 'P2025')
         throw new NotFoundException('Không tìm thấy lượt khám.');
     }
-    this.logger.error('Queue operation failed', error instanceof Error ? error.stack : String(error));
+    this.logger.error(
+      'Queue operation failed',
+      error instanceof Error ? error.stack : String(error),
+    );
     throw new InternalServerErrorException(
       'Không thể xử lý hàng chờ lúc này. Vui lòng thử lại.',
     );
