@@ -123,7 +123,25 @@ export function ReceptionQueueModal({
                     </td>
                     <td className="px-2 py-2">{item.patientName}</td>
                     <td className="px-2 py-2">{item.appointmentTime}</td>
-                    <td className="px-2 py-2">{item.status}</td>
+                    <td className="px-2 py-2">
+                      {item.status === "WAITING"
+                        ? "Đang chờ"
+                        : item.status === "CALLED"
+                          ? "Đang gọi"
+                          : item.status === "IN_CONSULTATION"
+                            ? "Đang khám"
+                            : item.status === "WAITING_LAB"
+                              ? "Chờ CLS"
+                              : item.status === "PAUSED"
+                                ? "Tạm dừng"
+                                : item.status === "WAITING_PAYMENT"
+                                  ? "Chờ thanh toán"
+                                  : item.status === "COMPLETED"
+                                    ? "Hoàn tất"
+                                    : item.status === "SKIPPED"
+                                      ? "Bỏ qua"
+                                      : item.status}
+                    </td>
                   </tr>
                 ))}
               </tbody>

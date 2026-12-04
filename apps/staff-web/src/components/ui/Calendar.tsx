@@ -58,50 +58,46 @@ function getDayDiff(d1: Date, d2: Date): number {
 
 const WEEKDAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 
-export function Calendar({
-  mode = "range",
-  selected,
-  onSelect,
-  defaultMonth,
-  numberOfMonths = 1,
-  maxDays,
-  disabled,
-  className,
-}: CalendarProps) {
-  const initialFrom =
-    selected && typeof selected === "object" && "from" in selected
-      ? parseDate(selected.from)
-      : parseDate(selected as Date | string);
+export function Calendar(props: CalendarProps) {
+  const {
+    mode = "range",
+    selected,
+    onSelect,
+    defaultMonth,
+    numberOfMonths = 1,
+    maxDays,
+    disabled,
+    className,
+  } = props;
+  const isControlled = "selected" in props;
+  const isRange =
+    selected && typeof selected === "object" && !(selected instanceof Date);
+  const initialFrom = isRange
+    ? parseDate(selected.from)
+    : parseDate(selected as Date | string);
 
-  const initialTo =
-    selected && typeof selected === "object" && "to" in selected
-      ? parseDate(selected.to)
-      : null;
+  const initialTo = isRange ? parseDate(selected.to) : null;
 
   const [currentMonth, setCurrentMonth] = useState<Date>(() => {
     return defaultMonth || initialFrom || new Date();
   });
 
   const [hoverDate, setHoverDate] = useState<Date | null>(null);
-  const [internalFrom, setInternalFrom] = useState<Date | null>(initialFrom);
-  const [internalTo, setInternalTo] = useState<Date | null>(initialTo);
+  const [fallbackFrom, setFallbackFrom] = useState<Date | null>(initialFrom);
+  const [fallbackTo, setFallbackTo] = useState<Date | null>(initialTo);
 
-  React.useEffect(() => {
-    if (selected && typeof selected === "object" && "from" in selected) {
-      setInternalFrom(parseDate(selected.from));
-      setInternalTo(parseDate(selected.to));
-    }
-  }, [selected]);
+  const internalFrom = isControlled ? initialFrom : fallbackFrom;
+  const internalTo = isControlled ? initialTo : fallbackTo;
 
   const handlePrevMonth = () => {
     setCurrentMonth(
-      (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1)
+      (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1),
     );
   };
 
   const handleNextMonth = () => {
     setCurrentMonth(
-      (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1)
+      (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1),
     );
   };
 
@@ -109,8 +105,8 @@ export function Calendar({
     if (disabled && disabled(dayDate)) return;
 
     if (mode === "single") {
-      setInternalFrom(dayDate);
-      setInternalTo(null);
+      setFallbackFrom(dayDate);
+      setFallbackTo(null);
       onSelect?.({
         from: formatDateString(dayDate),
         to: formatDateString(dayDate),
@@ -120,16 +116,16 @@ export function Calendar({
 
     if (!internalFrom || (internalFrom && internalTo)) {
       // Start a new range
-      setInternalFrom(dayDate);
-      setInternalTo(null);
+      setFallbackFrom(dayDate);
+      setFallbackTo(null);
       onSelect?.({
         from: formatDateString(dayDate),
         to: undefined,
       });
     } else {
       if (dayDate < internalFrom) {
-        setInternalFrom(dayDate);
-        setInternalTo(null);
+        setFallbackFrom(dayDate);
+        setFallbackTo(null);
         onSelect?.({
           from: formatDateString(dayDate),
           to: undefined,
@@ -141,7 +137,7 @@ export function Calendar({
             return;
           }
         }
-        setInternalTo(dayDate);
+        setFallbackTo(dayDate);
         onSelect?.({
           from: formatDateString(internalFrom),
           to: formatDateString(dayDate),
@@ -154,7 +150,7 @@ export function Calendar({
     const monthDate = new Date(
       currentMonth.getFullYear(),
       currentMonth.getMonth() + monthOffset,
-      1
+      1,
     );
     const year = monthDate.getFullYear();
     const month = monthDate.getMonth();
@@ -171,14 +167,13 @@ export function Calendar({
     const cells: React.ReactNode[] = [];
 
     for (let i = firstDayIndex - 1; i >= 0; i--) {
-      const prevDate = new Date(year, month - 1, daysInPrevMonth - i);
       cells.push(
         <div
           key={`prev-${i}`}
           className="flex h-8 w-8 items-center justify-center text-caption text-muted/30 select-none"
         >
           {daysInPrevMonth - i}
-        </div>
+        </div>,
       );
     }
 
@@ -191,12 +186,13 @@ export function Calendar({
       const isTo = internalTo && isSameDay(dayDate, internalTo);
 
       const isAfterMaxDays = Boolean(
+        mode === "range" &&
         internalFrom &&
-          !internalTo &&
-          maxDays &&
-          maxDays > 0 &&
-          dayDate > internalFrom &&
-          getDayDiff(internalFrom, dayDate) > maxDays
+        !internalTo &&
+        maxDays &&
+        maxDays > 0 &&
+        dayDate > internalFrom &&
+        getDayDiff(internalFrom, dayDate) > maxDays,
       );
 
       const isDayDisabled =
@@ -213,15 +209,15 @@ export function Calendar({
 
       const isRangeStart = Boolean(
         isFrom &&
-          (internalTo ||
-            (hoverDate && hoverDate > internalFrom && !isAfterMaxDays))
+        (internalTo ||
+          (hoverDate && hoverDate > internalFrom && !isAfterMaxDays)),
       );
       const isRangeEnd = Boolean(
         isTo ||
-          (hoverDate &&
-            isSameDay(dayDate, hoverDate) &&
-            !internalTo &&
-            !isAfterMaxDays)
+        (hoverDate &&
+          isSameDay(dayDate, hoverDate) &&
+          !internalTo &&
+          !isAfterMaxDays),
       );
       const isSelectedDay = Boolean(isFrom || isTo);
 
@@ -229,11 +225,13 @@ export function Calendar({
         <button
           key={`day-${day}`}
           type="button"
+          aria-label={dayDate.toLocaleDateString("vi-VN")}
+          aria-pressed={isSelectedDay}
           disabled={isDayDisabled}
           onClick={() => !isDayDisabled && handleDayClick(dayDate)}
           onMouseEnter={() => !isDayDisabled && setHoverDate(dayDate)}
           className={cn(
-            "relative flex h-8 w-8 items-center justify-center text-caption transition-colors focus-visible:outline-none",
+            "relative flex h-8 w-8 items-center justify-center text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
             isDayDisabled
               ? "opacity-25 cursor-not-allowed pointer-events-none text-muted select-none"
               : "cursor-pointer",
@@ -245,11 +243,13 @@ export function Calendar({
               : !inRange &&
                   !isDayDisabled &&
                   "hover:bg-secondary rounded-app-md text-foreground",
-            isToday && !isSelectedDay && "border border-primary/40 font-semibold"
+            isToday &&
+              !isSelectedDay &&
+              "border border-primary/40 font-semibold",
           )}
         >
           {day}
-        </button>
+        </button>,
       );
     }
 
@@ -262,7 +262,7 @@ export function Calendar({
           className="flex h-8 w-8 items-center justify-center text-caption text-muted/30 select-none"
         >
           {i}
-        </div>
+        </div>,
       );
     }
 

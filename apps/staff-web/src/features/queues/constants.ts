@@ -5,7 +5,7 @@ import type {
 } from "./types/queueTypes";
 
 export const QUEUE_SEARCH_DEBOUNCE_MS = 400;
-export const QUEUE_POLL_INTERVAL_MS = 10_000;
+export const QUEUE_POLL_INTERVAL_MS = 5_000;
 export const DEFAULT_QUEUE_FILTERS: QueueFilterValues = {
   search: "",
   specialtyId: "ALL",

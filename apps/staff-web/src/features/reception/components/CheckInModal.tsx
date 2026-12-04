@@ -135,8 +135,8 @@ export function CheckInModal({
                       </div>
                     </div>
                   </div>
-                  <Badge variant="warning" shape="pill">
-                    Chưa thu
+                  <Badge variant="brand" shape="pill">
+                    Chờ check-in
                   </Badge>
                 </div>
               </div>

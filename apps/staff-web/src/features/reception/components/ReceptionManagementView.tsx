@@ -1,5 +1,7 @@
 "use client";
 
+import { startVisiblePolling } from "@/lib/visiblePolling";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Clock } from "lucide-react";
 import { toast } from "react-hot-toast";
@@ -9,6 +11,7 @@ import { useTableFilters } from "@/hooks/useTableFilters";
 import {
   DEFAULT_RECEPTION_FILTERS,
   PAGE_SIZE_OPTIONS,
+  RECEPTION_POLL_INTERVAL_MS,
 } from "../constants";
 import {
   getReceptionError,
@@ -56,8 +59,9 @@ export function ReceptionManagementView() {
   const [queueAppointment, setQueueAppointment] =
     useState<PatientAppointment | null>(null);
   const [isQueueOpen, setIsQueueOpen] = useState(false);
-  const { filters, setFilter } =
-    useTableFilters<ReceptionFilterValues>(DEFAULT_RECEPTION_FILTERS);
+  const { filters, setFilter } = useTableFilters<ReceptionFilterValues>(
+    DEFAULT_RECEPTION_FILTERS,
+  );
   const walkInModal = useModal();
   const requestId = useRef(0);
   const date = clinicToday();
@@ -70,51 +74,57 @@ export function ReceptionManagementView() {
     checkedIn: 0,
   });
 
-  const loadAppointments = useCallback(async (signal?: AbortSignal) => {
-    const currentRequestId = ++requestId.current;
-    setIsLoading(true);
-    setErrorMessage(null);
-    try {
-      const response = await listReceptionAppointments({
-        date,
-        tab: filters.tab === "ALL" ? undefined : filters.tab,
-        search: filters.search.trim() || undefined,
-        specialtyId:
-          filters.specialty === "ALL" ? undefined : filters.specialty,
-        page: filters.page,
-        pageSize: filters.pageSize,
-      }, signal);
-      if (currentRequestId !== requestId.current) return;
-      setAppointments(response.items);
-      setTotal(response.total);
-      setStats(response.stats);
-    } catch (error) {
-      if (currentRequestId !== requestId.current) return;
-      const normalizedError = getReceptionError(error);
-      if (normalizedError.message !== "canceled") {
-        setErrorMessage(normalizedError.message);
+  const loadAppointments = useCallback(
+    async (signal?: AbortSignal, isBackground = false) => {
+      const currentRequestId = ++requestId.current;
+      if (!isBackground) setIsLoading(true);
+      try {
+        const response = await listReceptionAppointments(
+          {
+            date,
+            tab: filters.tab === "ALL" ? undefined : filters.tab,
+            search: filters.search.trim() || undefined,
+            specialtyId:
+              filters.specialty === "ALL" ? undefined : filters.specialty,
+            page: filters.page,
+            pageSize: filters.pageSize,
+          },
+          signal,
+        );
+        if (signal?.aborted || currentRequestId !== requestId.current) return;
+        setErrorMessage(null);
+        setAppointments(response.items);
+        setTotal(response.total);
+        setStats(response.stats);
+      } catch (error) {
+        if (signal?.aborted || currentRequestId !== requestId.current) return;
+        const normalizedError = getReceptionError(error);
+        if (normalizedError.message !== "canceled") {
+          setErrorMessage(normalizedError.message);
+        }
+      } finally {
+        if (!signal?.aborted && currentRequestId === requestId.current)
+          setIsLoading(false);
       }
-    } finally {
-      if (currentRequestId === requestId.current) setIsLoading(false);
-    }
-  }, [
-    date,
-    filters.page,
-    filters.pageSize,
-    filters.search,
-    filters.specialty,
-    filters.tab,
-  ]);
+    },
+    [
+      date,
+      filters.page,
+      filters.pageSize,
+      filters.search,
+      filters.specialty,
+      filters.tab,
+    ],
+  );
 
   useEffect(() => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(
-      () => void loadAppointments(controller.signal),
-      0,
+    const stop = startVisiblePolling(
+      loadAppointments,
+      RECEPTION_POLL_INTERVAL_MS,
     );
     return () => {
-      window.clearTimeout(timer);
-      controller.abort();
+      stop();
+      requestId.current += 1;
     };
   }, [loadAppointments]);
 
@@ -163,9 +173,7 @@ export function ReceptionManagementView() {
       <ReceptionHeader onOpenWalkInModal={walkInModal.open} />
       <ReceptionFilters
         statusFilter={filters.tab}
-        onStatusFilterChange={(value) =>
-          resetPageAndSetFilter("tab", value)
-        }
+        onStatusFilterChange={(value) => resetPageAndSetFilter("tab", value)}
         specialtyFilter={filters.specialty}
         onSpecialtyFilterChange={(value) =>
           resetPageAndSetFilter("specialty", value)
@@ -176,9 +184,19 @@ export function ReceptionManagementView() {
         stats={stats}
       />
       <div className="overflow-hidden rounded-app-xl border border-border-strong bg-surface shadow-xs">
+        {errorMessage && appointments.length > 0 && (
+          <p
+            role="alert"
+            className="border-b border-border bg-error-bg px-4 py-3 text-body text-error"
+          >
+            {errorMessage} Dữ liệu hiển thị là lần tải thành công gần nhất.
+          </p>
+        )}
         {isLoading ? (
-          <div className="p-12 text-center text-muted">Đang tải danh sách...</div>
-        ) : errorMessage ? (
+          <div className="p-12 text-center text-muted">
+            Đang tải danh sách...
+          </div>
+        ) : errorMessage && appointments.length === 0 ? (
           <div className="flex flex-col items-center gap-3 p-12 text-center">
             <p className="text-body text-error">{errorMessage}</p>
             <button
