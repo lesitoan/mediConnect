@@ -137,16 +137,20 @@ export const NAV_ITEMS: NavItem[] = [
 ];
 
 export function getNavItemsByRole(role?: string): NavItem[] {
-  return NAV_ITEMS.filter((item) => canAccessStaffPath(role, item.href)).map(
+  return NAV_ITEMS.filter(
     (item) =>
-      item.children
-        ? {
-            ...item,
-            children: item.children.filter((child) =>
-              canAccessStaffPath(role, child.href),
-            ),
-          }
-        : item,
+      canAccessStaffPath(role, item.href) &&
+      (!item.visibleRoles ||
+        (isStaffRole(role) && item.visibleRoles.includes(role))),
+  ).map((item) =>
+    item.children
+      ? {
+          ...item,
+          children: item.children.filter((child) =>
+            canAccessStaffPath(role, child.href),
+          ),
+        }
+      : item,
   );
 }
 
