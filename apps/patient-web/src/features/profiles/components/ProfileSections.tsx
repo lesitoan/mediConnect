@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 
 import {
   Activity,
   AlertTriangle,
   FileText,
-  ChevronRight,
   Info,
   IdCard,
   Lock,
@@ -20,12 +20,16 @@ import {
 } from "@/components/layout/icons";
 import { changePassword } from "@/features/auth/services/authService";
 import { clearSession } from "@/features/auth/useAuth";
+import { formatClinicDateKey } from "@/lib/date/clinicDate";
 import { formatProfileDate, type IdentityForm } from "../data";
-import type {
-  PatientMedicalRecord,
-  PatientProfile,
+import {
+  confirmContactChange,
+  createPatientAllergy,
+  requestContactChange,
+  type ContactChangeChallenge,
+  type PatientMedicalRecord,
+  type PatientProfile,
 } from "../services/patientProfileService";
-import { createPatientAllergy } from "../services/patientProfileService";
 
 const card =
   "patient-content-card h-full scroll-mt-32 rounded-2xl bg-white p-5 sm:p-6 lg:p-7";
@@ -159,7 +163,7 @@ export function IdentitySection({
               className={isEditing ? input : locked}
               disabled={!isEditing}
               value={form.dateOfBirth}
-              max={new Date().toISOString().split("T")[0]}
+              max={formatClinicDateKey(new Date())}
               onChange={(e) => onChange("dateOfBirth", e.target.value)}
             />
           </div>
@@ -276,6 +280,18 @@ export function AllergySection({
   const [error, setError] = useState<string | null>(null);
   const allergies = records.filter((record) => record.recordType === "ALLERGY");
 
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !isSaving) {
+        setIsModalOpen(false);
+        setError(null);
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [isModalOpen, isSaving]);
+
   const closeModal = () => {
     if (isSaving) return;
     setIsModalOpen(false);
@@ -347,22 +363,38 @@ export function AllergySection({
               </p>
             ) : (
               allergies.map((record) => (
-                <div key={record.id} className="flex items-center gap-3 py-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-600">
+                <div key={record.id} className="flex items-start gap-3 py-3">
+                  <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-600">
                     <AlertTriangle className="h-4 w-4" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-extrabold text-slate-800">
-                      {record.name}
-                    </p>
-                    <p className="mt-0.5 text-[10px] text-slate-500">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-extrabold text-slate-800">
+                        {record.name}
+                      </p>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${record.status === "CONFIRMED"
+                            ? "bg-emerald-50 text-emerald-700"
+                            : "bg-amber-50 text-amber-700"
+                          }`}
+                      >
+                        {confirmationLabel(record.status)}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] font-medium text-slate-500">
                       Mức độ: {severityLabel(record.severity) ?? "Chưa cập nhật"}
                     </p>
+                    {record.reaction && (
+                      <p className="mt-1 text-[11px] text-slate-600">
+                        Phản ứng: {record.reaction}
+                      </p>
+                    )}
+                    {record.description && (
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        Ghi chú: {record.description}
+                      </p>
+                    )}
                   </div>
-                  <span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700">
-                    {confirmationLabel(record.status)}
-                  </span>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
                 </div>
               ))
             )}
@@ -388,8 +420,18 @@ export function AllergySection({
       </p>
 
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 py-6" role="dialog" aria-modal="true" aria-labelledby="allergy-dialog-title">
-          <form onSubmit={submit} className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 py-6"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="allergy-dialog-title"
+          onClick={closeModal}
+        >
+          <form
+            onSubmit={submit}
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl"
+          >
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h3 id="allergy-dialog-title" className="text-lg font-extrabold text-slate-900">Thêm dị ứng mới</h3>
@@ -475,14 +517,12 @@ function RecordGroup({
 }) {
   return (
     <div
-      className={`rounded-xl border p-4 ${
-        isAllergy ? "border-red-200 bg-red-50" : "border-blue-100 bg-blue-50/60"
-      }`}
+      className={`rounded-xl border p-4 ${isAllergy ? "border-red-200 bg-red-50" : "border-blue-100 bg-blue-50/60"
+        }`}
     >
       <p
-        className={`flex items-center gap-2 text-xs font-extrabold ${
-          isAllergy ? "text-red-600" : "text-[#0A5A84]"
-        }`}
+        className={`flex items-center gap-2 text-xs font-extrabold ${isAllergy ? "text-red-600" : "text-[#0A5A84]"
+          }`}
       >
         {isAllergy ? (
           <AlertTriangle className="h-4 w-4" />
@@ -536,44 +576,145 @@ function RecordGroup({
 
 /* ---------- 3. Liên hệ khẩn cấp & người thân ---------- */
 
-export function ContactsSection({ profile }: { profile: PatientProfile }) {
+export function ContactsSection({
+  profile,
+  form,
+  isEditing,
+  isDirty,
+  isPhoneValid,
+  isSaving,
+  onEdit,
+  onSave,
+  onCancel,
+  onChange,
+}: {
+  profile: PatientProfile;
+  form: IdentityForm;
+  isEditing: boolean;
+  isDirty: boolean;
+  isPhoneValid: boolean;
+  isSaving: boolean;
+  onEdit: () => void;
+  onSave: () => void;
+  onCancel: () => void;
+  onChange: <K extends keyof IdentityForm>(k: K, v: IdentityForm[K]) => void;
+}) {
   return (
     <section id="contacts" className={card}>
       <SectionHead
         icon={<Users className="h-4 w-4" />}
-        title="3. Người Liên Hệ Khẩn Cấp"
-        sub="Thông tin liên hệ được lưu trong hồ sơ bệnh nhân"
+        title="Người liên hệ khẩn cấp"
+        sub="Thông tin người thân cần liên hệ khi có tình huống khẩn cấp"
+        right={
+          <button
+            type="button"
+            onClick={onEdit}
+            disabled={isEditing}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#0A5A84] px-3 py-1.5 text-[11px] font-bold text-[#0A5A84] transition hover:bg-blue-50 disabled:cursor-default disabled:opacity-60"
+          >
+            <Pencil className="h-3 w-3" />
+            {isEditing ? "Đang chỉnh sửa" : "Chỉnh sửa"}
+          </button>
+        }
       />
 
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-100 bg-blue-50/70 p-4">
-        <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-white text-[#0A5A84] ring-1 ring-blue-100">
-            <IdCard className="h-5 w-5" />
-          </span>
-          <div className="leading-tight">
-            <p className="text-sm font-extrabold text-slate-900">
-              {profile.emergencyContactName ?? "Chưa cập nhật"}
+      <div className="mt-6 grid gap-4 md:grid-cols-2">
+        <div>
+          <Label>Họ tên người liên hệ</Label>
+          <input
+            className={isEditing ? input : locked}
+            disabled={!isEditing}
+            maxLength={100}
+            placeholder="Ví dụ: Nguyễn Văn A"
+            value={form.emergencyContactName}
+            onChange={(event) =>
+              onChange("emergencyContactName", event.target.value)
+            }
+          />
+        </div>
+        <div>
+          <Label>Số điện thoại liên hệ khẩn cấp</Label>
+          <input
+            className={isEditing ? input : locked}
+            disabled={!isEditing}
+            inputMode="tel"
+            placeholder="Ví dụ: 0912345678"
+            value={form.emergencyContactPhone}
+            onChange={(event) =>
+              onChange("emergencyContactPhone", event.target.value)
+            }
+          />
+          {!isPhoneValid && (
+            <p className="mt-1.5 text-[11px] text-red-600">
+              Số điện thoại Việt Nam chưa đúng định dạng (VD: 0912345678).
             </p>
-            <p className="mt-1.5 flex items-center gap-1 text-[11px] font-bold text-slate-600">
-              <PhoneCall className="h-3 w-3" />
-              {profile.emergencyContactPhone ?? "Chưa cập nhật"}
-            </p>
-          </div>
+          )}
         </div>
       </div>
+
+      {!isEditing && (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-100 bg-blue-50/70 p-4">
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-white text-[#0A5A84] ring-1 ring-blue-100">
+              <IdCard className="h-5 w-5" />
+            </span>
+            <div className="leading-tight">
+              <p className="text-sm font-extrabold text-slate-900">
+                {profile.emergencyContactName ?? "Chưa cập nhật"}
+              </p>
+              <p className="mt-1.5 flex items-center gap-1 text-[11px] font-bold text-slate-600">
+                <PhoneCall className="h-3 w-3" />
+                {profile.emergencyContactPhone ?? "Chưa cập nhật"}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {(isEditing || isDirty) && (
+        <div className="mt-5 flex flex-wrap justify-end gap-3">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-xl bg-blue-50 px-6 py-3 text-xs font-bold text-[#0A5A84] transition hover:bg-blue-100"
+          >
+            Hủy bỏ
+          </button>
+          <button
+            type="button"
+            onClick={onSave}
+            disabled={!isDirty || !isPhoneValid || isSaving}
+            className="rounded-xl bg-[#0A5A84] px-6 py-3 text-xs font-bold text-white shadow transition hover:bg-[#08486B] disabled:cursor-not-allowed disabled:bg-slate-300"
+          >
+            {isSaving ? "Đang lưu..." : "Lưu liên hệ khẩn cấp"}
+          </button>
+        </div>
+      )}
     </section>
   );
 }
 
-/* ---------- 4. Tài khoản & bảo mật ---------- */
-
-export function SecuritySection() {
+export function SecuritySection({ profile }: { profile: PatientProfile }) {
+  const router = useRouter();
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [currentPassword, setCurrentPassword] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const [contactType, setContactType] = useState<"EMAIL" | "PHONE">("EMAIL");
+  const [newContactValue, setNewContactValue] = useState("");
+  const [contactPassword, setContactPassword] = useState("");
+  const [contactChallenge, setContactChallenge] =
+    useState<ContactChangeChallenge | null>(null);
+  const [contactOtp, setContactOtp] = useState("");
+  const [isRequestingContact, setIsRequestingContact] = useState(false);
+  const [isConfirmingContact, setIsConfirmingContact] = useState(false);
+  const [contactMessage, setContactMessage] = useState<string | null>(null);
+  const [contactError, setContactError] = useState<string | null>(null);
+
   const isSamePassword = Boolean(currentPassword && password && currentPassword === password);
   const isValid =
     password.length >= 8 &&
@@ -584,6 +725,24 @@ export function SecuritySection() {
     password === confirmation &&
     !isSamePassword;
 
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleSignInRedirect = () => {
+    if (redirectTimerRef.current) {
+      clearTimeout(redirectTimerRef.current);
+    }
+    redirectTimerRef.current = setTimeout(() => {
+      clearSession();
+      router.replace("/login");
+    }, 1200);
+  };
+
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!isValid || !currentPassword || isSaving) return;
@@ -592,12 +751,11 @@ export function SecuritySection() {
     setError(null);
     try {
       await changePassword(currentPassword, password);
-      clearSession();
       setMessage("Đổi mật khẩu thành công. Đang chuyển về trang đăng nhập...");
       setCurrentPassword("");
       setPassword("");
       setConfirmation("");
-      window.location.assign("/login");
+      scheduleSignInRedirect();
     } catch (changeError) {
       setError(
         changeError instanceof Error
@@ -609,16 +767,82 @@ export function SecuritySection() {
     }
   };
 
+  const handleRequestContactChange = async (
+    event: React.FormEvent<HTMLFormElement>,
+  ) => {
+    event.preventDefault();
+    if (!newContactValue.trim() || !contactPassword || isRequestingContact) {
+      return;
+    }
+    setIsRequestingContact(true);
+    setContactError(null);
+    setContactMessage(null);
+    try {
+      const challenge = await requestContactChange({
+        currentPassword: contactPassword,
+        ...(contactType === "EMAIL"
+          ? { email: newContactValue.trim() }
+          : { phone: newContactValue.trim().replace(/[\s.-]/g, "") }),
+      });
+      setContactChallenge(challenge);
+      setContactOtp("");
+      setContactMessage(
+        `Đã gửi mã OTP tới ${challenge.maskedDestination ?? newContactValue.trim()}.`,
+      );
+    } catch (requestError) {
+      setContactError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Không thể gửi yêu cầu đổi thông tin liên hệ.",
+      );
+    } finally {
+      setIsRequestingContact(false);
+    }
+  };
+
+  const handleConfirmContactChange = async (
+    event: React.FormEvent<HTMLFormElement>,
+  ) => {
+    event.preventDefault();
+    if (!contactChallenge || !contactOtp.trim() || isConfirmingContact) return;
+    setIsConfirmingContact(true);
+    setContactError(null);
+    setContactMessage(null);
+    try {
+      await confirmContactChange({
+        challengeId: contactChallenge.challengeId,
+        otp: contactOtp.trim(),
+      });
+      setContactChallenge(null);
+      setContactOtp("");
+      setContactPassword("");
+      setNewContactValue("");
+      setContactMessage(
+        "Cập nhật thông tin liên hệ thành công. Đang chuyển về trang đăng nhập...",
+      );
+      scheduleSignInRedirect();
+    } catch (confirmError) {
+      setContactError(
+        confirmError instanceof Error
+          ? confirmError.message
+          : "Mã OTP không hợp lệ hoặc đã hết hạn.",
+      );
+    } finally {
+      setIsConfirmingContact(false);
+    }
+  };
+
   return (
     <section id="security" className={card}>
       <SectionHead
         icon={<ShieldCheck className="h-4 w-4" />}
-        title="Bảo mật tài khoản"
-        sub="Cập nhật mật khẩu đăng nhập của bạn"
+        title="Bảo mật & Thông tin liên hệ"
+        sub="Đổi mật khẩu hoặc cập nhật Email / Số điện thoại đăng nhập qua mã OTP"
         right={<Lock className="h-5 w-5 text-[#0A5A84]" />}
       />
 
       <form className="mt-6 max-w-2xl space-y-4" onSubmit={submit}>
+        <h3 className="text-sm font-extrabold text-slate-900">Đổi mật khẩu</h3>
         <div>
           <Label>Mật khẩu hiện tại</Label>
           <input className={input} type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => { setCurrentPassword(event.target.value); setError(null); }} required />
@@ -639,6 +863,165 @@ export function SecuritySection() {
           {isSaving ? "Đang cập nhật..." : "Đổi mật khẩu"}
         </button>
       </form>
+
+      <div className="mt-8 border-t border-slate-200 pt-6">
+        <h3 className="text-sm font-extrabold text-slate-900">
+          Thay đổi Email hoặc Số điện thoại đăng nhập
+        </h3>
+        <p className="mt-1 text-xs text-slate-500">
+          Hiện tại: Email <b>{profile.email ?? "Chưa cập nhật"}</b> · SĐT{" "}
+          <b>{profile.phone ?? "Chưa cập nhật"}</b>. Sau khi xác nhận OTP, bạn sẽ
+          đăng nhập lại bằng thông tin mới.
+        </p>
+
+        {!contactChallenge ? (
+          <form
+            className="mt-4 max-w-2xl space-y-4"
+            onSubmit={handleRequestContactChange}
+          >
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setContactType("EMAIL");
+                  setNewContactValue("");
+                  setContactError(null);
+                }}
+                className={`rounded-xl px-4 py-2 text-xs font-bold transition ${contactType === "EMAIL"
+                    ? "bg-[#0A5A84] text-white"
+                    : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+              >
+                Đổi Email
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setContactType("PHONE");
+                  setNewContactValue("");
+                  setContactError(null);
+                }}
+                className={`rounded-xl px-4 py-2 text-xs font-bold transition ${contactType === "PHONE"
+                    ? "bg-[#0A5A84] text-white"
+                    : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+              >
+                Đổi Số điện thoại
+              </button>
+            </div>
+            <div>
+              <Label>
+                {contactType === "EMAIL" ? "Email mới" : "Số điện thoại mới"}
+              </Label>
+              <input
+                className={input}
+                type={contactType === "EMAIL" ? "email" : "tel"}
+                placeholder={
+                  contactType === "EMAIL"
+                    ? "VD: tenmoi@example.com"
+                    : "VD: 0912345678"
+                }
+                value={newContactValue}
+                onChange={(event) => {
+                  setNewContactValue(event.target.value);
+                  setContactError(null);
+                }}
+                required
+              />
+            </div>
+            <div>
+              <Label>Xác nhận mật khẩu hiện tại</Label>
+              <input
+                className={input}
+                type="password"
+                autoComplete="current-password"
+                value={contactPassword}
+                onChange={(event) => {
+                  setContactPassword(event.target.value);
+                  setContactError(null);
+                }}
+                required
+              />
+            </div>
+            {contactError && (
+              <p className="text-xs font-bold text-red-600" role="alert">
+                {contactError}
+              </p>
+            )}
+            {contactMessage && (
+              <p className="text-xs font-bold text-emerald-700" role="status">
+                {contactMessage}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={
+                !newContactValue.trim() || !contactPassword || isRequestingContact
+              }
+              className="rounded-xl bg-[#0A5A84] px-6 py-3 text-xs font-bold text-white transition hover:bg-[#08486B] disabled:cursor-not-allowed disabled:bg-slate-300"
+            >
+              {isRequestingContact ? "Đang gửi mã OTP..." : "Gửi mã xác thực OTP"}
+            </button>
+          </form>
+        ) : (
+          <form
+            className="mt-4 max-w-2xl space-y-4"
+            onSubmit={handleConfirmContactChange}
+          >
+            {contactChallenge.developmentCode && (
+              <p className="rounded-xl bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-800">
+                Mã OTP môi trường kiểm thử: <b>{contactChallenge.developmentCode}</b>
+              </p>
+            )}
+            <div>
+              <Label>Nhập mã OTP gồm 6 chữ số</Label>
+              <input
+                className={input}
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="Nhập mã OTP"
+                value={contactOtp}
+                onChange={(event) => {
+                  setContactOtp(event.target.value.replace(/\D/g, ""));
+                  setContactError(null);
+                }}
+                required
+              />
+            </div>
+            {contactError && (
+              <p className="text-xs font-bold text-red-600" role="alert">
+                {contactError}
+              </p>
+            )}
+            {contactMessage && (
+              <p className="text-xs font-bold text-emerald-700" role="status">
+                {contactMessage}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setContactChallenge(null);
+                  setContactOtp("");
+                  setContactError(null);
+                }}
+                disabled={isConfirmingContact}
+                className="rounded-xl bg-slate-100 px-5 py-3 text-xs font-bold text-slate-700 hover:bg-slate-200"
+              >
+                Quay lại
+              </button>
+              <button
+                type="submit"
+                disabled={contactOtp.length !== 6 || isConfirmingContact}
+                className="rounded-xl bg-[#0A5A84] px-6 py-3 text-xs font-bold text-white transition hover:bg-[#08486B] disabled:cursor-not-allowed disabled:bg-slate-300"
+              >
+                {isConfirmingContact ? "Đang xác nhận..." : "Xác nhận đổi liên hệ"}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
     </section>
   );
 }

@@ -23,6 +23,7 @@ export enum ReceptionAppointmentStatus {
   WAITING_CHECKIN = 'WAITING_CHECKIN',
   LATE = 'LATE',
   CHECKED_IN = 'CHECKED_IN',
+  NO_SHOW = 'NO_SHOW',
 }
 
 export class ReceptionAppointmentsQueryDto {

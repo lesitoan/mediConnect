@@ -1,9 +1,11 @@
 import {
+  Activity,
   BadgeCheck,
   HeartPulse,
   LogOut,
   ShieldCheck,
   User,
+  Users,
 } from "@/components/layout/icons";
 import { ageOf, dobVN } from "../data";
 import type { PatientProfile } from "../services/patientProfileService";
@@ -11,7 +13,9 @@ import type { PatientProfile } from "../services/patientProfileService";
 export const NAV = [
   { id: "identity", label: "Thông tin cá nhân", icon: User },
   { id: "allergies", label: "Tiền sử dị ứng", icon: HeartPulse },
-  { id: "security", label: "Bảo mật tài khoản", icon: ShieldCheck },
+  { id: "history", label: "Tiền sử bệnh", icon: Activity },
+  { id: "contacts", label: "Liên hệ khẩn cấp", icon: Users },
+  { id: "security", label: "Bảo mật & Liên hệ", icon: ShieldCheck },
 ] as const;
 
 type Props = {
@@ -88,11 +92,10 @@ export default function ProfileSidebar({
                   type="button"
                   onClick={() => onNav(id)}
                   aria-current={isActive ? "true" : undefined}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-bold transition ${
-                    isActive
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-bold transition ${isActive
                       ? "bg-[#0A5A84] text-white"
                       : "text-slate-700 hover:bg-blue-50"
-                  }`}
+                    }`}
                 >
                   <Ico className="h-4 w-4" />
                   {label}

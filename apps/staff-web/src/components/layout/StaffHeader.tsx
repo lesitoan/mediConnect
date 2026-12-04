@@ -1,6 +1,5 @@
 "use client";
 
-import { NotificationsMenu } from "@/features/notifications/components/NotificationsMenu";
 import { ChevronRight, LogOut, Menu } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useRouter } from "next/navigation";
@@ -11,6 +10,7 @@ import {
   useGetAuthUserQuery,
   useLogoutMutation,
 } from "@/features/auth/services/authApi";
+import { NotificationsMenu } from "@/features/notifications/components/NotificationsMenu";
 import { getInitials } from "@/lib/utils";
 import { useAppDispatch } from "@/lib/redux/hooks";
 import { baseApi } from "@/lib/redux/baseApi";

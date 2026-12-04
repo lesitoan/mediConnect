@@ -22,7 +22,9 @@ import {
   Check,
   Activity,
 } from "@/components/layout/icons";
-import { suggestSpecialties } from "../data";
+import { sendChat } from "@/features/ai-assistant/services/chatsService";
+import { norm } from "../data";
+import type { PublicSpecialty } from "../services/specialtiesService";
 
 /* ---------- Hero ---------- */
 
@@ -124,9 +126,74 @@ export function Hero({
 
 /* ---------- Gợi ý khoa bằng mô tả triệu chứng ---------- */
 
-export function AiSymptomBanner() {
+function matchLiveSpecialties(
+  input: string,
+  specialties: PublicSpecialty[],
+): PublicSpecialty[] {
+  const normalized = norm(input);
+  if (!normalized || specialties.length === 0) return [];
+  const words = normalized.split(/\s+/).filter((word) => word.length >= 2);
+  if (words.length === 0) return [];
+
+  return specialties
+    .map((specialty) => {
+      const haystack = norm(
+        `${specialty.name} ${specialty.code} ${specialty.description ?? ""}`,
+      );
+      const score = words.reduce(
+        (total, word) => total + (haystack.includes(word) ? 1 : 0),
+        0,
+      );
+      return { specialty, score };
+    })
+    .filter(({ score }) => score > 0)
+    .sort((first, second) => second.score - first.score)
+    .slice(0, 3)
+    .map(({ specialty }) => specialty);
+}
+
+export function AiSymptomBanner({
+  specialties,
+}: {
+  specialties: PublicSpecialty[];
+}) {
   const [text, setText] = useState("");
-  const [result, setResult] = useState<ReturnType<typeof suggestSpecialties> | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [aiAnswer, setAiAnswer] = useState<string | null>(null);
+  const [matchedSpecialties, setMatchedSpecialties] = useState<
+    PublicSpecialty[] | null
+  >(null);
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = text.trim();
+    if (!trimmed || isSubmitting) return;
+
+    setIsSubmitting(true);
+    setAiAnswer(null);
+    setMatchedSpecialties(null);
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30_000);
+    try {
+      const response = await sendChat(
+        `Tôi có triệu chứng sau, hãy gợi ý chuyên khoa phù hợp tại phòng khám: ${trimmed}`,
+        false,
+        controller.signal,
+      );
+      setAiAnswer(response.answer);
+      const matchedFromReply = matchLiveSpecialties(
+        `${trimmed} ${response.answer}`,
+        specialties,
+      );
+      setMatchedSpecialties(matchedFromReply);
+    } catch {
+      setMatchedSpecialties(matchLiveSpecialties(trimmed, specialties));
+    } finally {
+      clearTimeout(timeout);
+      setIsSubmitting(false);
+    }
+  };
 
   return (
     <section
@@ -143,9 +210,10 @@ export function AiSymptomBanner() {
             Chưa Biết Nên Khám Chuyên Khoa Nào?
           </h2>
           <p className="mt-3 max-w-xl text-sm leading-relaxed text-white/85">
-            Mô tả triệu chứng hiện tại của bạn (VD: tức ngực sau gắng sức, đau âm ỉ mạn sườn phải,
-            đau đầu chóng mặt kéo dài...). Trợ lý MediCare AI sẽ tự động phân tích và hướng dẫn bạn
-            tới đúng bác sĩ và chuyên khoa phù hợp trong 30 giây.
+            Mô tả triệu chứng hiện tại của bạn (VD: tức ngực sau gắng sức, đau
+            âm ỉ mạn sườn phải, đau đầu chóng mặt kéo dài...). Trợ lý MediCare
+            AI sẽ gợi ý chuyên khoa đang hoạt động tại phòng khám phù hợp với
+            nhu cầu của bạn.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <button
@@ -161,16 +229,13 @@ export function AiSymptomBanner() {
               className="inline-flex items-center gap-2 rounded-full bg-white/15 px-5 py-3 text-xs font-bold text-white ring-1 ring-white/25 transition hover:bg-white/25"
             >
               <Headset className="h-4 w-4" />
-              Tổng đài miễn phí: 1900 986 868
+              Tổng đài tư vấn: 1900 986 868
             </a>
           </div>
         </div>
 
         <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            setResult(suggestSpecialties(text));
-          }}
+          onSubmit={(event) => void handleSubmit(event)}
           className="patient-content-card rounded-2xl bg-white p-5 text-slate-800 shadow-xl"
         >
           <p className="flex items-center gap-2 text-sm font-extrabold text-[#0A5A84]">
@@ -187,38 +252,45 @@ export function AiSymptomBanner() {
           />
           <button
             type="submit"
-            disabled={!text.trim()}
+            disabled={!text.trim() || isSubmitting}
             className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-[#0A5A84] py-3 text-xs font-bold text-white transition hover:bg-[#08486B] disabled:cursor-not-allowed disabled:bg-slate-300"
           >
             <Send className="h-4 w-4" />
-            Gợi ý chuyên khoa ngay
+            {isSubmitting ? "Đang phân tích..." : "Gợi ý chuyên khoa ngay"}
           </button>
 
-          {result && (
-            <div className="mt-3 rounded-lg bg-blue-50 p-3 text-xs">
-              {result.length === 0 ? (
-                <p className="text-slate-600">
-                  Chưa tìm được chuyên khoa phù hợp. Bạn thử mô tả rõ hơn hoặc gọi tổng đài để được
-                  hướng dẫn.
+          {(aiAnswer || matchedSpecialties) && (
+            <div className="mt-3 space-y-2 rounded-lg bg-blue-50 p-3 text-xs">
+              {aiAnswer && (
+                <p className="whitespace-pre-line leading-relaxed text-slate-700">
+                  {aiAnswer}
                 </p>
-              ) : (
-                <>
-                  <p className="font-bold text-[#0A5A84]">Bạn có thể tham khảo:</p>
-                  <ul className="mt-2 space-y-1.5">
-                    {result.map((s) => (
-                      <li key={s.slug}>
+              )}
+              {matchedSpecialties && matchedSpecialties.length > 0 ? (
+                <div>
+                  <p className="font-bold text-[#0A5A84]">
+                    Chuyên khoa liên quan tại phòng khám:
+                  </p>
+                  <ul className="mt-1.5 space-y-1.5">
+                    {matchedSpecialties.map((specialty) => (
+                      <li key={specialty.id}>
                         <Link
-                          href={`/dat-lich?specialty=${s.slug}`}
+                          href={`/dat-lich?specialty=${encodeURIComponent(specialty.id)}`}
                           className="inline-flex items-center gap-1.5 font-bold text-[#0A5A84] hover:underline"
                         >
-                          {s.name}
+                          {specialty.name} (Phòng {specialty.roomCode})
                           <ArrowRight className="h-3 w-3" />
                         </Link>
                       </li>
                     ))}
                   </ul>
-                </>
-              )}
+                </div>
+              ) : !aiAnswer ? (
+                <p className="text-slate-600">
+                  Chưa tìm được chuyên khoa khớp trực tiếp. Bạn có thể mở Trợ lý
+                  AI hoặc gọi tổng đài 1900 986 868 để được hướng dẫn.
+                </p>
+              ) : null}
             </div>
           )}
 
@@ -330,10 +402,10 @@ export function ConciergeBar() {
       <div className="flex gap-3">
         <button
           type="button"
-          // TODO: gửi yêu cầu điều phối cho lễ tân / quản trị (ngoài phạm vi SRS hiện tại)
+          onClick={openAiChat}
           className="rounded-full bg-slate-100 px-5 py-2.5 text-xs font-bold text-[#0A5A84] transition hover:bg-blue-100"
         >
-          Gửi yêu cầu điều phối
+          Tư vấn cùng Trợ lý AI
         </button>
         <Link
           href="/dat-lich"

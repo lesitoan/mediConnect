@@ -134,6 +134,44 @@ export function NotificationsMenu({ role }: { role: string }) {
     }
   }
 
+  async function markAllRead() {
+    const signal = controller.current?.signal;
+    if (!signal || signal.aborted || isPending.current || unreadCount === 0) {
+      return;
+    }
+    isPending.current = true;
+    setIsSaving(true);
+    try {
+      await axiosClient.post("/me/notifications/read-all", undefined, {
+        signal,
+      });
+      if (signal.aborted) return;
+      const nowIso = new Date().toISOString();
+      setResult((previous) =>
+        previous
+          ? {
+              ...previous,
+              data: {
+                ...previous.data,
+                unreadCount: 0,
+                items: previous.data.items.map((item) =>
+                  item.readAt ? item : { ...item, readAt: nowIso },
+                ),
+              },
+            }
+          : previous,
+      );
+      setError("");
+    } catch {
+      if (!signal.aborted) {
+        setError("Chưa thể đánh dấu đã đọc tất cả. Vui lòng thử lại.");
+      }
+    } finally {
+      isPending.current = false;
+      if (!signal.aborted) setIsSaving(false);
+    }
+  }
+
   const unreadCount = result?.data.unreadCount ?? 0;
   const hasMore = !!result && result.pagination.totalItems > page * PAGE_SIZE;
   return (
@@ -174,14 +212,26 @@ export function NotificationsMenu({ role }: { role: string }) {
       >
         <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
           <h2 className="text-base font-semibold">Thông báo</h2>
-          <Button
-            variant="link"
-            type="button"
-            disabled={isLoading || isSaving}
-            onClick={() => void load()}
-          >
-            Tải lại
-          </Button>
+          <div className="flex items-center gap-2">
+            {unreadCount > 0 && (
+              <Button
+                variant="link"
+                type="button"
+                disabled={isLoading || isSaving}
+                onClick={() => void markAllRead()}
+              >
+                Đọc tất cả
+              </Button>
+            )}
+            <Button
+              variant="link"
+              type="button"
+              disabled={isLoading || isSaving}
+              onClick={() => void load()}
+            >
+              Tải lại
+            </Button>
+          </div>
         </div>
         <div
           className="min-h-0 flex-1 overflow-y-auto px-4"

@@ -5,6 +5,8 @@ export type IdentityForm = {
   dateOfBirth: string;
   gender: PatientGender | "";
   address: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
 };
 
 export function ageOf(dateOfBirth: string | null) {

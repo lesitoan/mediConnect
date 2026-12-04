@@ -231,7 +231,7 @@ export class SchedulesService {
             ) {
               const slotEnd = new Date(slotStart.getTime() + 30 * 60000);
               if (
-                slotStart <= now ||
+                slotEnd <= now ||
                 existingSlots.some(
                   (slot) => slot.startsAt < slotEnd && slot.endsAt > slotStart,
                 )

@@ -59,7 +59,7 @@ export function ExaminationDrawers({
           <DrawerDescription>
             {mode === "RECORDS"
               ? `${item.patientName} · ${item.patientCode}`
-              : `Phiên khám ${item.id} · ${item.patientName}`}
+              : `Phiên khám ${item.appointmentCode || item.id} · ${item.patientName}`}
           </DrawerDescription>
           <Button
             variant="ghost"
@@ -175,11 +175,14 @@ export function ExaminationDrawers({
                           className="h-auto p-0 text-label text-muted"
                           disabled={isReadOnly || isSaving}
                           onClick={() => {
+                            const hasCurrentPrimary = Boolean(
+                              primary.code.trim() || primary.name.trim(),
+                            );
                             setSecondary([
                               ...secondary.filter(
                                 (value) => value.code !== diagnosis.code,
                               ),
-                              primary,
+                              ...(hasCurrentPrimary ? [primary] : []),
                             ]);
                             setPrimary(diagnosis);
                           }}
@@ -231,7 +234,7 @@ export function ExaminationDrawers({
                     <div className="flex-1">
                       <p className="text-body font-medium">{diagnosis.name}</p>
                       <p className="mt-1 text-label text-muted">
-                        Mã: {diagnosis.code} · Nhóm bệnh Tim thiếu máu cục bộ
+                        Mã: {diagnosis.code}
                       </p>
                     </div>
                     <Button
@@ -245,7 +248,13 @@ export function ExaminationDrawers({
                         primary.code === diagnosis.code ||
                         secondary.some((value) => value.code === diagnosis.code)
                       }
-                      onClick={() => setSecondary([...secondary, diagnosis])}
+                      onClick={() => {
+                        if (!primary.code.trim() && !primary.name.trim()) {
+                          setPrimary(diagnosis);
+                        } else {
+                          setSecondary([...secondary, diagnosis]);
+                        }
+                      }}
                     >
                       Chọn
                     </Button>

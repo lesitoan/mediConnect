@@ -26,7 +26,7 @@ export default function HeroInfoBar() {
                             1900 986 868
                         </a>
                         <p className="text-[11px] text-white/80">
-                            Cấp cứu 24/7: <b className="text-white">0236 3986881</b>
+                            Cấp cứu 24/7: <a href="tel:19008896" className="font-bold text-white">1900 8896</a>
                         </p>
                     </div>
                 </div>

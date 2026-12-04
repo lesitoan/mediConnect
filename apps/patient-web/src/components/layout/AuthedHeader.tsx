@@ -6,10 +6,10 @@ import { useEffect, useState } from "react";
 import { watchSessionIdle } from "@/features/auth/sessionActivity";
 import { clearSession, type SessionUser } from "@/features/auth/useAuth";
 import { logoutPatient } from "@/features/auth/services/authService";
+import NotificationsBell from "@/features/notifications/components/NotificationsBell";
 import { openAiChat } from "./aiChat";
 import {
   Asterisk,
-  Bell,
   ChevronDown,
   LogOut,
   Menu,
@@ -22,10 +22,9 @@ import {
 const NAV_ITEMS: { label: string; href: string; ai?: boolean }[] = [
   { label: "Trang chủ", href: "/" },
   { label: "Đặt lịch khám", href: "/dat-lich" },
-  { label: "Hồ sơ cá nhân", href: "/ho-so-suc-khoe" },
+  { label: "Hồ sơ sức khỏe", href: "/ho-so-suc-khoe" },
   { label: "Lịch sử & Lịch hẹn", href: "/lich-su-lich-hen" },
-  { label: "Trợ lý AI", href: "/tro-ly-ai", ai: true }, // mở popup, không dùng href
-  //{ label: "Thanh toán viện phí", href: "/thanh-toan" },
+  { label: "Trợ lý AI", href: "/tro-ly-ai", ai: true },
   { label: "Hướng dẫn", href: "/huong-dan" },
 ];
 
@@ -50,10 +49,21 @@ export default function AuthedHeader({ user }: { user: SessionUser }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  useEffect(() => watchSessionIdle(() => {
-    clearSession();
-    window.location.replace(`/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`);
-  }), []);
+  useEffect(
+    () =>
+      watchSessionIdle(() => {
+        const nextPath = encodeURIComponent(
+          window.location.pathname + window.location.search,
+        );
+        void logoutPatient()
+          .catch(() => undefined)
+          .finally(() => {
+            clearSession();
+            window.location.replace(`/login?next=${nextPath}`);
+          });
+      }),
+    [],
+  );
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -95,14 +105,7 @@ export default function AuthedHeader({ user }: { user: SessionUser }) {
           </div>
 
           <div className="flex items-center gap-5">
-            <Link
-              href="/thong-bao"
-              aria-label="Thông báo"
-              className="relative text-slate-600 transition hover:text-[#0A5A84]"
-            >
-              <Bell className="h-4 w-4" />
-              <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[#F6FAFE]" />
-            </Link>
+            <NotificationsBell />
 
             {/* Tài khoản */}
             <div className="relative">
@@ -140,7 +143,7 @@ export default function AuthedHeader({ user }: { user: SessionUser }) {
                     className="absolute right-0 top-full z-50 mt-2 w-52 rounded-xl border border-slate-100 bg-white p-2 shadow-lg"
                   >
                     <Link
-                      href="/ho-so-suc-khoe"
+                      href="/ho-so-ca-nhan"
                       role="menuitem"
                       onClick={() => setMenuOpen(false)}
                       className="block rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-[#0A5A84]"

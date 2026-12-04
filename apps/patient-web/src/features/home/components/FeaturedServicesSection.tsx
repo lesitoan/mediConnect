@@ -157,10 +157,10 @@ export default function FeaturedServicesSection() {
                                         </p>
                                     </div>
                                     <Link
-                                        href={`/dich-vu/${s.slug}`}
+                                        href="/dat-lich"
                                         className="flex items-center gap-1 whitespace-nowrap text-xs font-bold text-[#174A8F] transition hover:gap-2"
                                     >
-                                        Xem chi tiết
+                                        Đặt lịch khám
                                         <ArrowRight className="h-3 w-3" />
                                     </Link>
                                 </div>
@@ -172,10 +172,10 @@ export default function FeaturedServicesSection() {
                 {/* CTA */}
                 <div className="mt-10 flex justify-center">
                     <Link
-                        href="/dich-vu"
+                        href="/chuyen-khoa"
                         className="inline-flex items-center gap-2 rounded-xl bg-[#2B6CB0] px-8 py-3.5 text-sm font-bold uppercase text-white shadow transition hover:bg-[#174A8F]"
                     >
-                        Xem tất cả dịch vụ
+                        Khám phá chuyên khoa
                         <ArrowRight className="h-4 w-4" />
                     </Link>
                 </div>

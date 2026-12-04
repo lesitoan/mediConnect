@@ -29,11 +29,11 @@ export default function VirtualTourBanner() {
                 </p>
 
                 <Link
-                    href="/tham-quan-360"
+                    href="/chuyen-khoa"
                     className="mt-6 inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-[#174A8F] shadow transition hover:bg-blue-50"
                 >
                     <Compass className="h-4 w-4" />
-                    Bắt đầu khám phá
+                    Khám phá chuyên khoa
                 </Link>
             </div>
         </div>

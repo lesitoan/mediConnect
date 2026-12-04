@@ -21,6 +21,7 @@ import {
 import type {
   PatientAppointment,
   ReceptionFilterValues,
+  ReceptionStats,
   SpecialtyOption,
 } from "../types/receptionTypes";
 import { ReceptionHeader } from "./ReceptionHeader";
@@ -66,12 +67,13 @@ export function ReceptionManagementView() {
   const requestId = useRef(0);
   const date = clinicToday();
 
-  const [stats, setStats] = useState({
+  const [stats, setStats] = useState<ReceptionStats>({
     total: 0,
     waitingCheckIn: 0,
     upcoming: 0,
     late: 0,
     checkedIn: 0,
+    noShow: 0,
   });
 
   const loadAppointments = useCallback(

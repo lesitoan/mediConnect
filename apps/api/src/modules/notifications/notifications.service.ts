@@ -92,6 +92,14 @@ export class NotificationsService {
     return notification;
   }
 
+  async markAllRead(userId: string) {
+    const result = await this.prisma.notification.updateMany({
+      where: { userId, readAt: null },
+      data: { readAt: new Date() },
+    });
+    return { updatedCount: result.count, unreadCount: 0 };
+  }
+
   create(
     tx: Prisma.TransactionClient,
     userId: string | null,

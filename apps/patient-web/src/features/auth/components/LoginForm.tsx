@@ -28,7 +28,8 @@ const inputBase =
   "w-full bg-transparent py-3 text-sm text-slate-900 outline-none placeholder:text-slate-400";
 
 function getPostLoginPath() {
-  const next = new URLSearchParams(window.location.search).get("next");
+  const params = new URLSearchParams(window.location.search);
+  const next = params.get("next") ?? params.get("redirect");
   if (!next) return "/";
 
   try {

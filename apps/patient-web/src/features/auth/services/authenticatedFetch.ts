@@ -54,7 +54,7 @@ export async function authenticatedFetch(
   }
 
   response = await request();
-  if (response.status === 401) {
+  if (response.status === 401 && path !== "/authentication/change_password") {
     clearStoredSession();
   }
   return response;

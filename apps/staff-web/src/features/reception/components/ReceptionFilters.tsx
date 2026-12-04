@@ -33,15 +33,21 @@ export function ReceptionFilters({
 }: ReceptionFiltersProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [localSearch, setLocalSearch] = useState(searchQuery);
+  const lastCommittedSearchRef = useRef(searchQuery);
 
   useEffect(() => {
+    if (searchQuery === lastCommittedSearchRef.current) return;
+    lastCommittedSearchRef.current = searchQuery;
     const timer = window.setTimeout(() => setLocalSearch(searchQuery), 0);
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      if (localSearch !== searchQuery) onSearchChange(localSearch);
+      if (localSearch !== searchQuery) {
+        lastCommittedSearchRef.current = localSearch;
+        onSearchChange(localSearch);
+      }
     }, 400);
     return () => window.clearTimeout(timer);
   }, [localSearch, onSearchChange, searchQuery]);
@@ -89,6 +95,9 @@ export function ReceptionFilters({
             </option>
             <option value="LATE">Trễ hẹn ({stats.late})</option>
             <option value="CHECKED_IN">Đã check-in ({stats.checkedIn})</option>
+            <option value="NO_SHOW">
+              Quá hạn check-in ({stats.noShow ?? 0})
+            </option>
           </Select>
         </div>
         <div className="sm:col-span-1 md:col-span-3">

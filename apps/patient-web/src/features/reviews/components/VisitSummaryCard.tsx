@@ -52,7 +52,6 @@ export default function VisitSummaryCard({ visit }: { visit: Visit }) {
               </span>
               <span className="leading-tight">
                 <span className="inline-flex gap-1.5 text-[10px] font-bold">
-                  <span className="rounded bg-[#0A5A84] px-1.5 py-0.5 text-white">Trưởng khoa</span>
                   <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[#0A5A84]">
                     {visit.doctor.specialty}
                   </span>
@@ -80,13 +79,13 @@ export default function VisitSummaryCard({ visit }: { visit: Visit }) {
           <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-[11px]">
             <span className="flex items-center gap-1.5 text-slate-500">
               <Check className="h-3.5 w-3.5 text-emerald-500" />
-              Đã đồng bộ đơn thuốc điện tử
+              Hồ sơ phiên khám đã khóa
             </span>
             <Link
-              href="/ho-so-suc-khoe"
+              href="/lich-su-lich-hen"
               className="inline-flex items-center gap-0.5 font-bold text-[#0A5A84] hover:underline"
             >
-              Xem hồ sơ
+              Về lịch sử khám
               <ChevronRight className="h-3 w-3" />
             </Link>
           </div>

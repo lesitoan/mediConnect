@@ -21,13 +21,21 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
       ...init.headers,
     },
   });
-  const payload = (await response.json()) as ApiResponse<T>;
+  let payload: ApiResponse<T> | null = null;
+  try {
+    payload = (await response.json()) as ApiResponse<T>;
+  } catch {
+    payload = null;
+  }
 
   if (!response.ok) {
-    const message = Array.isArray(payload.message)
+    const message = Array.isArray(payload?.message)
       ? payload.message.join(", ")
-      : payload.message || "Không thể kết nối đến hệ thống";
+      : payload?.message || "Không thể kết nối đến hệ thống";
     throw new AuthApiError(message, response.status);
+  }
+  if (!payload) {
+    throw new Error("Phản hồi từ máy chủ không hợp lệ.");
   }
 
   return payload.data;
@@ -35,7 +43,7 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
 
 export async function requestPasswordReset(identifier: string) {
   const contact = identifier.trim();
-  const normalizedPhone = contact.replace(/[\s-]+/g, "");
+  const normalizedPhone = contact.replace(/[\s.-]+/g, "");
   return request<OtpChallenge>("/authentication/forgot_password", {
     method: "POST",
     body: JSON.stringify(

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
@@ -21,7 +21,7 @@ const COMPLETE_FIELD_LABELS: Record<string, string> = {
   diagnosis: "Chẩn đoán",
 };
 
-export function useExaminations(isPaused = false) {
+export function useExaminations(isPaused = false, date?: string) {
   const [items, setItems] = useState<Examination[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const listRequestId = useRef(0);
@@ -33,7 +33,7 @@ export function useExaminations(isPaused = false) {
       if ((!force && isPaused) || activeMutations.current > 0) return;
       const currentRequest = ++listRequestId.current;
       setIsLoading(true);
-      void listExaminations()
+      void listExaminations(date || undefined)
         .then((value) => {
           if (currentRequest === listRequestId.current) setItems(value);
         })
@@ -49,7 +49,7 @@ export function useExaminations(isPaused = false) {
           if (currentRequest === listRequestId.current) setIsLoading(false);
         });
     },
-    [isPaused],
+    [date, isPaused],
   );
 
   useEffect(() => {

@@ -203,10 +203,7 @@ function validatePrescriptionItems(
 ): ExaminationPrescriptionItemDto[] {
   if (!Array.isArray(value))
     throw new BadRequestException(['prescriptionItems must be an array']);
-  if (value.length === 0)
-    throw new BadRequestException([
-      'prescriptionItems must contain at least one item',
-    ]);
+  if (value.length === 0) return [];
   if (value.length > 50)
     throw new BadRequestException([
       'prescriptionItems must contain at most 50 items',
@@ -495,6 +492,7 @@ export class ExaminationsService {
             CareSessionStatus.PAUSED,
             CareSessionStatus.WAITING_PAYMENT,
             CareSessionStatus.COMPLETED,
+            CareSessionStatus.INCOMPLETE,
           ],
         },
       },
@@ -904,6 +902,9 @@ export class ExaminationsService {
             include: {
               consultation: true,
               appointment: { select: { patientId: true } },
+              appointmentSlot: {
+                select: { doctorSchedule: { select: { doctorId: true } } },
+              },
             },
           });
           if (!current)
@@ -927,14 +928,26 @@ export class ExaminationsService {
             )
           )
             throw new ConflictException('Chỉ có thể cập nhật phiên đang khám.');
+          if (
+            dto.status === 'IN_PROGRESS' &&
+            current.status === CareSessionStatus.PAUSED
+          ) {
+            await this.assertNoOtherActiveConsultation(
+              tx,
+              current.appointmentSlot.doctorSchedule.doctorId,
+              current.queueDate,
+              careSessionId,
+            );
+          }
           if (dto.status === 'WAITING_RESULTS') {
             if (current.status !== CareSessionStatus.IN_CONSULTATION)
               throw new ConflictException(
                 'Chỉ có thể chờ kết quả khi đang khám.',
               );
-            const lab = parseLabOrders(
-              current.consultation?.labOrderNotes ?? null,
-            );
+            const effectiveLabNotes = hasLabChanges
+              ? this.labNotes(dto, current.consultation?.labOrderNotes)
+              : (current.consultation?.labOrderNotes ?? null);
+            const lab = parseLabOrders(effectiveLabNotes);
             if (!lab.orders.length)
               throw new ConflictException(
                 'Cần lưu chỉ định cận lâm sàng trước.',
@@ -980,21 +993,23 @@ export class ExaminationsService {
             }
             const prescriptionItems =
               validatePrescriptionItems(rawPrescription);
-            const hasPrimaryDiagnosis =
-              diagnosisInput?.primary !== undefined
-                ? Boolean(diagnosisInput.primary)
-                : current.consultation
-                  ? (await tx.diagnosis.count({
-                      where: {
-                        consultationId: current.consultation.id,
-                        isPrimary: true,
-                      },
-                    })) > 0
-                  : false;
-            if (!hasPrimaryDiagnosis)
-              throw new ConflictException(
-                'Cannot prescribe without a primary diagnosis.',
-              );
+            if (prescriptionItems.length > 0) {
+              const hasPrimaryDiagnosis =
+                diagnosisInput?.primary !== undefined
+                  ? Boolean(diagnosisInput.primary)
+                  : current.consultation
+                    ? (await tx.diagnosis.count({
+                        where: {
+                          consultationId: current.consultation.id,
+                          isPrimary: true,
+                        },
+                      })) > 0
+                    : false;
+              if (!hasPrimaryDiagnosis)
+                throw new ConflictException(
+                  'Cannot prescribe without a primary diagnosis.',
+                );
+            }
             if (
               new Set(prescriptionItems.map((item) => item.id)).size !==
               prescriptionItems.length
@@ -1064,7 +1079,8 @@ export class ExaminationsService {
             });
           if (
             dto.diagnosis !== undefined ||
-            dto.secondaryDiagnoses !== undefined
+            dto.secondaryDiagnoses !== undefined ||
+            dto.diagnosisNotes !== undefined
           ) {
             const existingDiagnoses = await tx.diagnosis.findMany({
               where: { consultationId: consultation.id },
@@ -1131,7 +1147,10 @@ export class ExaminationsService {
                     diagnosisCode: item.code || null,
                     diagnosisName: item.name,
                     isPrimary: item.isPrimary,
-                    notes: item.isPrimary ? dto.diagnosisNotes : existing.notes,
+                    notes:
+                      item.isPrimary && dto.diagnosisNotes !== undefined
+                        ? dto.diagnosisNotes
+                        : existing.notes,
                   },
                 });
               } else {
@@ -1226,14 +1245,7 @@ export class ExaminationsService {
               }
               const data = {
                 name: trimmedName,
-                description: [
-                  condition.note,
-                  dto.surgicalHistory,
-                  dto.currentMedications,
-                  dto.riskFactors,
-                ]
-                  .filter(Boolean)
-                  .join('\n'),
+                description: condition.note?.trim() ?? '',
                 createdBy: user.id,
                 confirmedBy: condition.isConfirmed
                   ? (doctor?.id ?? null)
@@ -1923,7 +1935,7 @@ export class ExaminationsService {
       room: session.specialty.roomCode,
       specialtyCode: session.specialty.code,
       date,
-      shift: 'Ca sáng (07:30–12:00)',
+      shift: this.formatShiftLabel(session.appointmentSlot.startsAt),
       status: mapStatus(session.status),
       allergy: allergy || 'Chưa ghi nhận',
       history: history || 'Chưa ghi nhận',
@@ -2007,9 +2019,44 @@ export class ExaminationsService {
   private prescription(
     dto: UpdateExaminationDto,
   ): Prisma.InputJsonValue | null {
-    if (dto.prescriptionItems)
+    if (dto.prescriptionItems && dto.prescriptionItems.length > 0)
       return dto.prescriptionItems.map((item) => ({ ...item }));
     return null;
+  }
+
+  private formatShiftLabel(startsAt: Date): string {
+    const hourText = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      hour: '2-digit',
+      hour12: false,
+    }).format(startsAt);
+    const hour = Number(hourText) % 24;
+    return hour < 12 ? 'Ca sáng (08:00–12:00)' : 'Ca chiều (13:00–18:00)';
+  }
+
+  private async assertNoOtherActiveConsultation(
+    tx: Prisma.TransactionClient,
+    doctorId: string,
+    queueDate: Date | null,
+    careSessionId: string,
+  ) {
+    if (!queueDate) return;
+    const activeOther = await tx.careSession.findFirst({
+      where: {
+        queueDate,
+        status: CareSessionStatus.IN_CONSULTATION,
+        appointmentSlot: {
+          doctorSchedule: {
+            doctorId,
+          },
+        },
+        id: { not: careSessionId },
+      },
+      select: { id: true },
+    });
+    if (activeOther) {
+      throw new ConflictException('Bác sĩ đang có một phiên khám khác.');
+    }
   }
 
   private labNotes(dto: UpdateExaminationDto, existing?: string | null) {
@@ -2132,7 +2179,12 @@ export class ExaminationsService {
         async (tx) => {
           const session = await tx.careSession.findUnique({
             where: { id: careSessionId },
-            include: { consultation: true },
+            include: {
+              consultation: true,
+              appointmentSlot: {
+                select: { doctorSchedule: { select: { doctorId: true } } },
+              },
+            },
           });
           if (!session) throw new NotFoundException('Examination not found');
           if (session.consultation?.lockedAt)
@@ -2141,6 +2193,14 @@ export class ExaminationsService {
             throw new ConflictException(
               `Transition requires ${transition.from}`,
             );
+          if (transition.to === CareSessionStatus.IN_CONSULTATION) {
+            await this.assertNoOtherActiveConsultation(
+              tx,
+              session.appointmentSlot.doctorSchedule.doctorId,
+              session.queueDate,
+              careSessionId,
+            );
+          }
           if (
             session.consultation?.updatedAt.toISOString() !== expectedUpdatedAt
           )

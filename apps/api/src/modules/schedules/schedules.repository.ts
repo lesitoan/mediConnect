@@ -877,7 +877,7 @@ export class SchedulesRepository {
               )
             )
           )`
-              : Prisma.sql`AND s.starts_at >= (${input.now}::timestamptz + INTERVAL '2 hours')`
+              : Prisma.sql`AND s.starts_at > ${input.now}::timestamptz`
           }
           AND EXTRACT(EPOCH FROM (s.ends_at - s.starts_at)) = 1800
           AND EXTRACT(HOUR FROM s.starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh') * 60

@@ -16,6 +16,10 @@ import {
   UserStatus,
 } from '../../generated/prisma/enums';
 import { PrismaService } from '../database/services/prisma.service';
+import {
+  getExpiredCheckInCutoff,
+  isCheckInExpired,
+} from '../../common/utils/check-in-grace';
 import { clinicDate, clinicDateString } from '../../common/utils/clinic-date';
 import { getCurrentTime } from '../../common/utils/e2e-clock';
 import { normalizePhone } from '../../common/utils/normalize-phone';
@@ -34,6 +38,7 @@ const LISTED_SESSION_STATUSES = [
   CareSessionStatus.SCHEDULED,
   CareSessionStatus.CHECKED_IN,
   CareSessionStatus.WAITING,
+  CareSessionStatus.NO_SHOW,
 ] as const;
 
 const QUEUE_SESSION_STATUSES = [
@@ -66,6 +71,7 @@ const APPOINTMENT_INCLUDE = {
   },
   careSessions: {
     where: { status: { in: [...LISTED_SESSION_STATUSES] } },
+    orderBy: { appointmentSlot: { startsAt: 'asc' } },
     include: {
       specialty: { select: { id: true, name: true, roomCode: true } },
       appointmentSlot: {
@@ -109,6 +115,8 @@ function displayStatus(
   startsAt: Date,
   now: Date,
 ): ReceptionAppointmentStatus {
+  if (status === CareSessionStatus.NO_SHOW)
+    return ReceptionAppointmentStatus.NO_SHOW;
   if (
     status === CareSessionStatus.CHECKED_IN ||
     status === CareSessionStatus.WAITING
@@ -134,11 +142,16 @@ export class ReceptionService {
     const dateStart = new Date(`${dateStr}T00:00:00+07:00`);
     const dateEnd = new Date(dateStart.getTime() + 86400000);
     const now = getCurrentTime();
+    await this.expireMissedCheckIns(now, { gte: dateStart, lt: dateEnd });
+    const lateCutoff = getExpiredCheckInCutoff(now);
+    const lateStart = dateStart > lateCutoff ? dateStart : lateCutoff;
+    const lateEnd = now < dateEnd ? now : dateEnd;
+    const waitingStart = dateStart > now ? dateStart : now;
     const slotStartsAt =
       status === ReceptionAppointmentStatus.LATE
-        ? { gte: dateStart, lt: now }
+        ? { gte: lateStart, lt: lateEnd }
         : status === ReceptionAppointmentStatus.WAITING_CHECKIN
-          ? { gte: now, lt: dateEnd }
+          ? { gte: waitingStart, lt: dateEnd }
           : { gte: dateStart, lt: dateEnd };
     const slotWhere: Prisma.AppointmentSlotWhereInput = {
       startsAt: slotStartsAt,
@@ -150,10 +163,12 @@ export class ReceptionService {
       status:
         status === ReceptionAppointmentStatus.CHECKED_IN
           ? { in: [CareSessionStatus.CHECKED_IN, CareSessionStatus.WAITING] }
-          : status === ReceptionAppointmentStatus.LATE ||
-              status === ReceptionAppointmentStatus.WAITING_CHECKIN
-            ? CareSessionStatus.SCHEDULED
-            : { in: [...LISTED_SESSION_STATUSES] },
+          : status === ReceptionAppointmentStatus.NO_SHOW
+            ? CareSessionStatus.NO_SHOW
+            : status === ReceptionAppointmentStatus.LATE ||
+                status === ReceptionAppointmentStatus.WAITING_CHECKIN
+              ? CareSessionStatus.SCHEDULED
+              : { in: [...LISTED_SESSION_STATUSES] },
       appointmentSlot: slotWhere,
       ...(query.specialtyId ? { specialtyId: query.specialtyId } : {}),
     };
@@ -184,6 +199,7 @@ export class ReceptionService {
       statsWaitingCheckIn,
       statsLate,
       statsCheckedIn,
+      statsNoShow,
     ] = await this.prisma.$transaction([
       this.prisma.appointment.findMany({
         where,
@@ -204,7 +220,7 @@ export class ReceptionService {
               ...statsSessionWhere,
               status: CareSessionStatus.SCHEDULED,
               appointmentSlot: {
-                startsAt: { gte: now, lt: dateEnd },
+                startsAt: { gte: waitingStart, lt: dateEnd },
               },
             },
           },
@@ -218,7 +234,7 @@ export class ReceptionService {
               ...statsSessionWhere,
               status: CareSessionStatus.SCHEDULED,
               appointmentSlot: {
-                startsAt: { gte: dateStart, lt: now },
+                startsAt: { gte: lateStart, lt: lateEnd },
               },
             },
           },
@@ -233,6 +249,17 @@ export class ReceptionService {
               status: {
                 in: [CareSessionStatus.CHECKED_IN, CareSessionStatus.WAITING],
               },
+            },
+          },
+        },
+      }),
+      this.prisma.appointment.count({
+        where: {
+          ...statsAppointmentWhere,
+          careSessions: {
+            some: {
+              ...statsSessionWhere,
+              status: CareSessionStatus.NO_SHOW,
             },
           },
         },
@@ -253,6 +280,7 @@ export class ReceptionService {
         upcoming: statsWaitingCheckIn,
         late: statsLate,
         checkedIn: statsCheckedIn,
+        noShow: statsNoShow,
       },
       timeZone: 'Asia/Ho_Chi_Minh',
     };
@@ -292,12 +320,15 @@ export class ReceptionService {
   }
 
   async getAppointment(id: string) {
+    const now = getCurrentTime();
+    await this.expireMissedCheckInsForAppointment(id, now);
     const appointment = await this.findAppointment(id);
-    return this.presentAppointment(appointment, getCurrentTime());
+    return this.presentAppointment(appointment, now);
   }
 
   async checkIn(id: string, user: CurrentUserDto) {
     const maxAttempts = 3;
+    let isExpiredCheckIn = false;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
         await this.prisma.$transaction(
@@ -324,8 +355,30 @@ export class ReceptionService {
               session.status === CareSessionStatus.WAITING
             )
               throw new ConflictException('Appointment is already checked in');
+            if (session.status === CareSessionStatus.NO_SHOW)
+              throw new ConflictException(
+                'Lịch hẹn đã quá thời hạn check-in 15 phút và bị bỏ qua. Bệnh nhân cần đặt lịch khám mới.',
+              );
             if (session.status !== CareSessionStatus.SCHEDULED)
               throw new ConflictException('Appointment cannot be checked in');
+            const now = getCurrentTime();
+            if (isCheckInExpired(session.appointmentSlot.startsAt, now)) {
+              // Persist NO_SHOW inside the committed transaction before throwing so the status update is not rolled back.
+              await tx.careSession.update({
+                where: { id: session.id },
+                data: { status: CareSessionStatus.NO_SHOW },
+              });
+              isExpiredCheckIn = true;
+              return;
+            }
+            if (
+              clinicDateString(session.appointmentSlot.startsAt) !==
+              clinicDateString(now)
+            ) {
+              throw new ConflictException(
+                'Chỉ có thể check-in cho lịch khám trong ngày hôm nay.',
+              );
+            }
             await this.allocateQueue(tx, appointment.id, user.id);
           },
           { isolationLevel: 'Serializable' },
@@ -347,6 +400,11 @@ export class ReceptionService {
         }
         throw error;
       }
+    }
+    if (isExpiredCheckIn) {
+      throw new ConflictException(
+        'Lịch hẹn đã quá thời hạn check-in 15 phút và bị bỏ qua. Bệnh nhân cần đặt lịch khám mới.',
+      );
     }
     return this.getAppointment(id);
   }
@@ -645,6 +703,44 @@ export class ReceptionService {
     return this.getAppointment(appointmentId);
   }
 
+  private async expireMissedCheckIns(
+    now: Date,
+    range: { gte: Date; lt: Date },
+  ) {
+    const cutoff = getExpiredCheckInCutoff(now);
+    if (range.gte >= cutoff) return;
+    await this.prisma.careSession.updateMany({
+      where: {
+        status: CareSessionStatus.SCHEDULED,
+        appointment: { status: AppointmentStatus.CONFIRMED },
+        appointmentSlot: {
+          startsAt: {
+            gte: range.gte,
+            lt: range.lt < cutoff ? range.lt : cutoff,
+          },
+        },
+      },
+      data: { status: CareSessionStatus.NO_SHOW },
+    });
+  }
+
+  private async expireMissedCheckInsForAppointment(
+    appointmentId: string,
+    now: Date,
+  ) {
+    await this.prisma.careSession.updateMany({
+      where: {
+        appointmentId,
+        status: CareSessionStatus.SCHEDULED,
+        appointment: { status: AppointmentStatus.CONFIRMED },
+        appointmentSlot: {
+          startsAt: { lt: getExpiredCheckInCutoff(now) },
+        },
+      },
+      data: { status: CareSessionStatus.NO_SHOW },
+    });
+  }
+
   private async findAppointment(id: string): Promise<ReceptionAppointment> {
     const appointment = await this.prisma.appointment.findFirst({
       where: {
@@ -695,7 +791,7 @@ export class ReceptionService {
       checkedInAt: session.checkedInAt,
       reason: appointment.reason,
       isLate,
-      isOnTime: !isLate,
+      isOnTime: !isLate && status !== ReceptionAppointmentStatus.NO_SHOW,
     };
   }
 
@@ -709,9 +805,7 @@ export class ReceptionService {
         hour12: false,
       }).formatToParts(date);
       const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? 0);
-      const minute = Number(
-        parts.find((p) => p.type === 'minute')?.value ?? 0,
-      );
+      const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? 0);
       return hour * 60 + minute;
     };
     const slotMinutes = toClinicMinutes(slotStartsAt);
@@ -745,7 +839,11 @@ export class ReceptionService {
     const existing = await tx.patient.findFirst({
       where: { phone: { in: phoneCandidates } },
     });
-    if (existing) return existing;
+    if (existing) {
+      throw new ConflictException(
+        `Số điện thoại đã thuộc hồ sơ bệnh nhân ${existing.fullName} (${existing.patientCode}). Vui lòng chọn hồ sơ có sẵn ở Bước 1.`,
+      );
+    }
     const role = await tx.role.findUnique({
       where: { name: RoleEnum.PATIENT },
     });
@@ -853,7 +951,9 @@ export class ReceptionService {
     const meta = (error as { meta?: { target?: unknown } })?.meta;
     const target = Array.isArray(meta?.target)
       ? meta.target.join(',')
-      : String(meta?.target ?? '');
+      : typeof meta?.target === 'string'
+        ? meta.target
+        : '';
     if (/phone|national_id|nationalId|email/i.test(target)) {
       return 'Thông tin bệnh nhân (SĐT/CCCD) đã tồn tại trong hệ thống.';
     }

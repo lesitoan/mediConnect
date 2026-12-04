@@ -226,6 +226,7 @@ export function QueueManagementView() {
         filters={filters}
         specialties={specialties}
         doctors={doctors}
+        canSelectAllDoctors={!isReceptionReadOnly}
         onFilterChange={(key, value) =>
           setFilters((current) => ({ ...current, [key]: value }))
         }
@@ -286,6 +287,7 @@ export function QueueManagementView() {
         <QueueActionModal
           item={actionState.item}
           action={actionState.action}
+          secondsToSkip={getSecondsToSkip(actionState.item)}
           onClose={() => setActionState(null)}
           onRefresh={() => refreshBoard()}
           onSuccess={handleActionSuccess}

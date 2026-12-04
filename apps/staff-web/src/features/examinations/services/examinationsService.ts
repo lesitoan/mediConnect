@@ -74,7 +74,8 @@ function unwrap<T>(response: { data: ApiSuccess<T> }) {
 export function mapExamination(item: ApiExamination): Examination {
   return {
     ...item,
-    id: item.appointmentCode,
+    id: item.id,
+    appointmentCode: item.appointmentCode,
     careSessionId: item.id,
     patientName: item.patientName ?? "Chưa có tên bệnh nhân",
     patientCode: item.patientCode ?? "Chưa có mã bệnh nhân",
@@ -135,9 +136,9 @@ function toError(error: unknown) {
             : status === 500
               ? "Hệ thống gặp lỗi, vui lòng thử lại"
               : message ||
-                (!error.response
-                  ? "Không thể kết nối máy chủ"
-                  : "Không thể cập nhật phiên khám"),
+              (!error.response
+                ? "Không thể kết nối máy chủ"
+                : "Không thể cập nhật phiên khám"),
       status,
       Array.isArray(body?.message) ? body.message : [],
     );
@@ -174,6 +175,11 @@ export async function updateExamination(
       {
         complaint: changes.complaint,
         clinicalNotes: changes.clinicalNotes,
+        history: changes.history,
+        historyConditions: changes.historyConditions,
+        surgicalHistory: changes.surgicalHistory,
+        currentMedications: changes.currentMedications,
+        riskFactors: changes.riskFactors,
         diagnosis: changes.diagnosis === undefined
           ? undefined
           : changes.diagnosis.split(" — ").map((part) => part.trim()).join(" — "),

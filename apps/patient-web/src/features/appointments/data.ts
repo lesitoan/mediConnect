@@ -1,13 +1,101 @@
 export type ApptKind =
-  | "confirmed"
-  | "followup"
-  | "pending"
-  | "waiting-payment"
-  | "completed"
-  | "incomplete"
-  | "no-show"
-  | "skipped"
-  | "cancelled";
+  | "CONFIRMED"
+  | "FOLLOWUP"
+  | "PENDING_RESOLUTION"
+  | "CHECKED_IN"
+  | "WAITING"
+  | "CALLED"
+  | "IN_CONSULTATION"
+  | "WAITING_LAB"
+  | "PAUSED"
+  | "WAITING_PAYMENT"
+  | "COMPLETED"
+  | "INCOMPLETE"
+  | "NO_SHOW"
+  | "SKIPPED"
+  | "OVERDUE"
+  | "CANCELLED";
+
+export const IN_CLINIC_APPOINTMENT_KINDS: ReadonlySet<ApptKind> = new Set([
+  "CHECKED_IN",
+  "WAITING",
+  "CALLED",
+  "IN_CONSULTATION",
+  "WAITING_LAB",
+  "PAUSED",
+  "SKIPPED",
+  "WAITING_PAYMENT",
+]);
+
+export const APPOINTMENT_STATUS_BADGE: Record<
+  ApptKind,
+  { label: string; className: string }
+> = {
+  CONFIRMED: {
+    label: "Đã xác nhận",
+    className: "bg-blue-50 text-[#0A5A84]",
+  },
+  FOLLOWUP: {
+    label: "Lịch tái khám",
+    className: "bg-blue-50 text-[#0A5A84]",
+  },
+  PENDING_RESOLUTION: {
+    label: "Chờ xử lý lịch",
+    className: "bg-amber-50 text-amber-700",
+  },
+  CHECKED_IN: {
+    label: "Đã tiếp nhận",
+    className: "bg-sky-50 text-sky-700",
+  },
+  WAITING: {
+    label: "Đang chờ khám",
+    className: "bg-sky-50 text-sky-700",
+  },
+  CALLED: {
+    label: "Đang gọi vào khám",
+    className: "bg-indigo-50 text-indigo-700",
+  },
+  IN_CONSULTATION: {
+    label: "Đang khám",
+    className: "bg-emerald-50 text-emerald-700",
+  },
+  WAITING_LAB: {
+    label: "Chờ kết quả CLS",
+    className: "bg-violet-50 text-violet-700",
+  },
+  PAUSED: {
+    label: "Tạm dừng khám",
+    className: "bg-amber-50 text-amber-700",
+  },
+  WAITING_PAYMENT: {
+    label: "Chờ thanh toán",
+    className: "bg-amber-50 text-amber-700",
+  },
+  COMPLETED: {
+    label: "Đã hoàn thành",
+    className: "bg-emerald-50 text-emerald-700",
+  },
+  INCOMPLETE: {
+    label: "Chưa hoàn tất",
+    className: "bg-slate-100 text-slate-600",
+  },
+  NO_SHOW: {
+    label: "Đã bỏ qua",
+    className: "bg-rose-50 text-rose-700",
+  },
+  SKIPPED: {
+    label: "Đã bỏ qua lượt",
+    className: "bg-slate-100 text-slate-600",
+  },
+  OVERDUE: {
+    label: "Quá giờ hẹn",
+    className: "bg-slate-100 text-slate-600",
+  },
+  CANCELLED: {
+    label: "Đã hủy",
+    className: "bg-rose-50 text-rose-600",
+  },
+};
 
 export type Appointment = {
   id?: string;
@@ -16,8 +104,8 @@ export type Appointment = {
   startsAt?: string;
   code: string;
   kind: ApptKind;
-  daysFromNow: number; // âm = đã qua
-  time: string; // "HH:mm"
+  daysFromNow: number;
+  time: string;
   bookedAt: string;
   doctor: {
     name: string;
@@ -34,17 +122,25 @@ export type Appointment = {
   note?: { label: string; text: string };
   queue?: string;
   phone: string;
-  rescheduleCount?: number; // số lần đã đổi lịch (SRS: tối đa 2 lần/lịch)
+  rescheduleCount?: number;
   consultationId?: string;
   hasReview?: boolean;
   isPaid?: boolean;
+  isLateCheckInWindow?: boolean;
+  careSessionsSummary?: Array<{
+    specialtyName: string;
+    doctorName: string;
+    room: string;
+    kind: ApptKind;
+    queue?: string;
+    consultationId?: string;
+  }>;
 };
 
-// TODO: thay bằng API lấy lịch hẹn của chính bệnh nhân đang đăng nhập (UC06)
 export const MOCK_APPOINTMENTS: Appointment[] = [
   {
     code: "MDC-2025-9930",
-    kind: "confirmed",
+    kind: "CONFIRMED",
     daysFromNow: 3,
     time: "08:30",
     bookedAt: "18/10/2026",
@@ -69,7 +165,7 @@ export const MOCK_APPOINTMENTS: Appointment[] = [
   },
   {
     code: "MDC-2025-8842",
-    kind: "followup",
+    kind: "FOLLOWUP",
     daysFromNow: 19,
     time: "14:00",
     bookedAt: "15/09/2026",
@@ -93,7 +189,7 @@ export const MOCK_APPOINTMENTS: Appointment[] = [
   },
   {
     code: "MDC-2025-5120",
-    kind: "cancelled",
+    kind: "CANCELLED",
     daysFromNow: -40,
     time: "10:30",
     bookedAt: "10/08/2026",

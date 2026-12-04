@@ -114,16 +114,18 @@ const ARTICLES: Article[] = [
         excerpt: "",
         date: "01/10/2024",
         author: "",
-        image: "/images/news/ai-chan-doan-hinh-anh.png",
+        image: "/images/news/hoi-thao-ai.png",
     },
 ];
 
 export default function NewsSection() {
     const [tab, setTab] = useState<Group>("clinic");
+    const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
 
     const list = ARTICLES.filter((a) => a.group === tab);
-    const [featured, ...others] = list;
-    const side = others.slice(0, 3);
+    const featured =
+        list.find((article) => article.slug === selectedSlug) ?? list[0];
+    const side = list.filter((article) => article.slug !== featured?.slug).slice(0, 3);
 
     return (
         <section className="bg-white py-16">
@@ -146,7 +148,10 @@ export default function NewsSection() {
                                 type="button"
                                 role="tab"
                                 aria-selected={tab === t.key}
-                                onClick={() => setTab(t.key)}
+                                onClick={() => {
+                                    setTab(t.key);
+                                    setSelectedSlug(null);
+                                }}
                                 className={`rounded-full border px-4 py-2 text-xs font-bold transition ${tab === t.key
                                     ? "border-[#2B6CB0] bg-[#2B6CB0] text-white"
                                     : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
@@ -191,36 +196,31 @@ export default function NewsSection() {
                                 </div>
 
                                 <h3 className="mt-3 text-xl font-extrabold leading-snug text-slate-900">
-                                    <Link
-                                        href={`/tin-tuc/${featured.slug}`}
-                                        className="transition hover:text-[#174A8F]"
-                                    >
-                                        {featured.title}
-                                    </Link>
+                                    {featured.title}
                                 </h3>
                                 {featured.excerpt && (
-                                    <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-slate-500">
+                                    <p className="mt-3 text-sm leading-relaxed text-slate-500">
                                         {featured.excerpt}
                                     </p>
                                 )}
 
                                 <Link
-                                    href={`/tin-tuc/${featured.slug}`}
+                                    href="/dat-lich"
                                     className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[#174A8F] transition hover:gap-2.5"
                                 >
-                                    Đọc toàn bộ bài viết
+                                    Đặt lịch tư vấn chuyên khoa
                                     <ArrowRight className="h-3.5 w-3.5" />
                                 </Link>
                             </div>
                         </article>
 
-                        {/* Danh sách bên phải */}
                         <div className="flex flex-col gap-4">
                             {side.map((a) => (
-                                <Link
+                                <button
                                     key={a.slug}
-                                    href={`/tin-tuc/${a.slug}`}
-                                    className="group flex gap-4 rounded-2xl border border-slate-200 bg-white p-3 transition hover:shadow-[0_10px_30px_rgba(23,74,143,0.12)]"
+                                    type="button"
+                                    onClick={() => setSelectedSlug(a.slug)}
+                                    className="group flex gap-4 rounded-2xl border border-slate-200 bg-white p-3 text-left transition hover:shadow-[0_10px_30px_rgba(23,74,143,0.12)]"
                                 >
                                     <div className="relative h-24 w-28 shrink-0 overflow-hidden rounded-xl">
                                         <Image
@@ -244,11 +244,11 @@ export default function NewsSection() {
                                             {a.title}
                                         </h4>
                                         <span className="mt-1.5 inline-flex items-center gap-0.5 text-[11px] font-bold text-[#174A8F]">
-                                            Chi tiết
+                                            Xem tóm tắt
                                             <ChevronRight className="h-3 w-3" />
                                         </span>
                                     </div>
-                                </Link>
+                                </button>
                             ))}
                         </div>
                     </div>

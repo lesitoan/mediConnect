@@ -42,21 +42,29 @@ import {
 } from "@/features/specialties/services/specialtiesService";
 
 import {
+  buildBookableClinicDays,
+  formatClinicDateKey,
+  formatClinicDateVN,
+  formatClinicTimeValue,
+  formatClinicWeekdayFull,
+  formatClinicWeekdayShort,
+  getClinicDateParts,
+  getClinicMinutesOfDay,
+  hasRemainingBookableSlotsToday,
+  shouldDefaultToAfternoonSession,
+} from "@/lib/date/clinicDate";
+import {
   getPatientProfile,
   PatientProfileApiError,
   type PatientProfile,
 } from "@/features/profiles/services/patientProfileService";
 
-// ============================================
-// CONSTANTS
-// ============================================
-
 const SESSIONS = {
   morning: {
     label: "Buổi sáng",
-    range: "8:00 - 13:00",
+    range: "08:00 - 12:00",
     start: 480,
-    end: 780,
+    end: 720,
   },
   afternoon: {
     label: "Buổi chiều",
@@ -68,20 +76,9 @@ const SESSIONS = {
 
 type SessionKey = keyof typeof SESSIONS;
 
-const CUTOFF_HOURS = 2;
 const DAYS_AHEAD = 7;
 const SLOT_DURATION_MINUTES = 30;
 const BOOKING_LOGIN_URL = "/login?next=%2Fdat-lich";
-
-const WEEKDAY_FULL = [
-  "Chủ nhật",
-  "Thứ Hai",
-  "Thứ Ba",
-  "Thứ Tư",
-  "Thứ Năm",
-  "Thứ Sáu",
-  "Thứ Bảy",
-];
 
 const TRUST_ITEMS = [
   {
@@ -104,41 +101,12 @@ const TRUST_ITEMS = [
 const inputClass =
   "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#0879AA] focus:ring-2 focus:ring-[#0879AA]/20 disabled:cursor-not-allowed disabled:bg-slate-50";
 
-// ============================================
-// DATE HELPERS
-// ============================================
-
 const pad = (n: number) => String(n).padStart(2, "0");
 
-const dateKey = (d: Date) =>
-  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-
-const fmtVN = (d: Date) =>
-  `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
-
-function buildDays(now: Date) {
-  const out: Date[] = [];
-
-  const d = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate(),
-  );
-
-  while (out.length < DAYS_AHEAD) {
-    out.push(new Date(d));
-    d.setDate(d.getDate() + 1);
-  }
-
-  return out;
-}
-
-function formatTime(value: string) {
-  return new Date(value).toLocaleTimeString("vi-VN", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
+const dateKey = formatClinicDateKey;
+const fmtVN = formatClinicDateVN;
+const buildDays = (now: Date) => buildBookableClinicDays(now, DAYS_AHEAD);
+const formatTime = formatClinicTimeValue;
 
 // ============================================
 // SMALL COMPONENTS
@@ -282,10 +250,6 @@ export default function BookingForm() {
 
   const [now, setNow] = useState<Date | null>(null);
 
-  // Khởi tạo thời gian sau hydration.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => setNow(new Date()), []);
-
   const [step, setStep] = useState<1 | 2>(1);
   const [done, setDone] = useState(false);
 
@@ -306,6 +270,24 @@ export default function BookingForm() {
   const [dayIndex, setDayIndex] = useState(0);
   const [session, setSession] = useState<SessionKey>("morning");
   const [slotId, setSlotId] = useState<string | null>(null);
+  const [loginRedirectUrl, setLoginRedirectUrl] = useState(BOOKING_LOGIN_URL);
+
+  // Khởi tạo thời gian sau hydration để khớp múi giờ phòng khám và giữ lại query đặt lịch khi cần đăng nhập.
+  useEffect(() => {
+    const current = new Date();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setNow(current);
+    const currentPath = `${window.location.pathname}${window.location.search}`;
+    if (currentPath && currentPath !== "/dat-lich") {
+      setLoginRedirectUrl(`/login?next=${encodeURIComponent(currentPath)}`);
+    }
+    if (
+      hasRemainingBookableSlotsToday(current) &&
+      shouldDefaultToAfternoonSession(current)
+    ) {
+      setSession("afternoon");
+    }
+  }, []);
 
   const [availability, setAvailability] = useState<
     AvailabilitySlot[]
@@ -356,6 +338,7 @@ export default function BookingForm() {
 
         const slugify = (value: string) =>
           value
+            .replace(/[đĐ]/g, "d")
             .normalize("NFD")
             .replace(/[\u0300-\u036f]/g, "")
             .toLowerCase()
@@ -376,11 +359,16 @@ export default function BookingForm() {
             )
           : undefined;
 
-        setSpecialtyId(
-          specialty?.id ?? doctor?.specialty.id ?? "",
-        );
+        const resolvedSpecialtyId =
+          specialty?.id ?? doctor?.specialty.id ?? "";
+        const resolvedDoctorId =
+          doctor &&
+          (!resolvedSpecialtyId || doctor.specialty.id === resolvedSpecialtyId)
+            ? doctor.id
+            : "";
 
-        setDoctorId(doctor?.id ?? "");
+        setSpecialtyId(resolvedSpecialtyId);
+        setDoctorId(resolvedDoctorId);
         setCatalogError("");
       })
       .catch((error: unknown) => {
@@ -406,6 +394,8 @@ export default function BookingForm() {
   // DATE & AVAILABILITY
   // ============================================
 
+  const [availabilityReloadKey, setAvailabilityReloadKey] = useState(0);
+
   const days = useMemo(
     () => (now ? buildDays(now) : []),
     [now],
@@ -414,7 +404,7 @@ export default function BookingForm() {
   const day = days[dayIndex];
 
   const availabilityRequestKey =
-    `${day ? dateKey(day) : ""}:${specialtyId}:${doctorId}`;
+    `${day ? dateKey(day) : ""}:${specialtyId}:${doctorId}:${availabilityReloadKey}`;
 
   useEffect(() => {
     if (!day || !specialtyId) return;
@@ -423,7 +413,7 @@ export default function BookingForm() {
     const controller = new AbortController();
 
     const requestKey =
-      `${dateKey(day)}:${specialtyId}:${doctorId}`;
+      `${dateKey(day)}:${specialtyId}:${doctorId}:${availabilityReloadKey}`;
 
     getAppointmentAvailability(
       dateKey(day),
@@ -455,7 +445,7 @@ export default function BookingForm() {
       isCancelled = true;
       controller.abort();
     };
-  }, [day, doctorId, specialtyId]);
+  }, [day, doctorId, specialtyId, availabilityReloadKey]);
 
   const isLoadingAvailability =
     !!specialtyId &&
@@ -479,7 +469,6 @@ export default function BookingForm() {
     [availability, doctorId, specialtyId],
   );
 
-  // Giữ logic gom slot theo thời gian như file gốc.
   const slots = useMemo(() => {
     const { start, end } = SESSIONS[session];
 
@@ -492,8 +481,7 @@ export default function BookingForm() {
       const startsAt = new Date(slot.startsAt);
       const endsAt = new Date(slot.endsAt);
 
-      const minutes =
-        startsAt.getHours() * 60 + startsAt.getMinutes();
+      const minutes = getClinicMinutesOfDay(startsAt);
 
       const duration =
         (endsAt.getTime() - startsAt.getTime()) / 60000;
@@ -517,17 +505,22 @@ export default function BookingForm() {
     }
 
     const groupedSlots: Array<
-      AvailabilitySlot & { availableDoctorCount: number }
+      AvailabilitySlot & {
+        availableDoctorCount: number;
+        candidateSlotIds: string[];
+      }
     > = [];
 
     for (const doctorsAtTime of slotsByTime.values()) {
-      const [slot] = Array.from(doctorsAtTime.values());
+      const candidates = Array.from(doctorsAtTime.values());
+      const [slot] = candidates;
 
       if (!slot) continue;
 
       groupedSlots.push({
         ...slot,
-        availableDoctorCount: doctorsAtTime.size,
+        availableDoctorCount: candidates.length,
+        candidateSlotIds: candidates.map((candidate) => candidate.id),
       });
     }
 
@@ -572,7 +565,7 @@ export default function BookingForm() {
         error.status === 401
       ) {
         clearSession();
-        router.push(BOOKING_LOGIN_URL);
+        router.push(loginRedirectUrl);
         return;
       }
 
@@ -597,45 +590,91 @@ export default function BookingForm() {
   // SUBMIT BOOKING
   // ============================================
 
+  const goBackToTimeSelection = () => {
+    setNow(new Date());
+    setBookingError("");
+    setAvailabilityReloadKey((key) => key + 1);
+    setStep(1);
+  };
+
   const handleSubmit = async (
     e: React.SyntheticEvent,
   ) => {
     e.preventDefault();
 
-    if (!canSubmit || !selectedSlot || !patientProfile) {
+    if (isSubmitting || !canSubmit || !selectedSlot || !patientProfile) {
       return;
     }
 
     if (!user) {
-      router.push(BOOKING_LOGIN_URL);
+      router.push(loginRedirectUrl);
       return;
     }
 
     setIsSubmitting(true);
     setBookingError("");
 
-    try {
-      await bookAppointment({
-        appointmentSlotId: selectedSlot.id,
-        reason: reason.trim() || undefined,
-      });
+    const selectedGroup = slots.find((item) => item.id === selectedSlot.id);
+    const candidateIds =
+      !doctorId && selectedGroup?.candidateSlotIds.length
+        ? selectedGroup.candidateSlotIds
+        : [selectedSlot.id];
 
-      setDone(true);
-    } catch (error: unknown) {
-      if (
-        error instanceof ApiRequestError &&
-        error.status === 401
-      ) {
-        clearSession();
-        router.push(BOOKING_LOGIN_URL);
+    try {
+      let lastError: unknown = null;
+      let bookedSlotId: string | null = null;
+
+      for (const candidateSlotId of candidateIds) {
+        try {
+          await bookAppointment({
+            appointmentSlotId: candidateSlotId,
+            reason: reason.trim() || undefined,
+          });
+          bookedSlotId = candidateSlotId;
+          break;
+        } catch (error: unknown) {
+          if (
+            error instanceof ApiRequestError &&
+            error.status === 401
+          ) {
+            clearSession();
+            router.push(loginRedirectUrl);
+            return;
+          }
+          lastError = error;
+          const isOverlappingConflict =
+            error instanceof ApiRequestError &&
+            error.status === 409 &&
+            error.message.toLowerCase().includes("overlapping");
+          if (
+            !(error instanceof ApiRequestError && error.status === 409) ||
+            isOverlappingConflict
+          ) {
+            break;
+          }
+        }
+      }
+
+      if (bookedSlotId) {
+        if (bookedSlotId !== selectedSlot.id) {
+          setSlotId(bookedSlotId);
+        }
+        setDone(true);
         return;
       }
 
-      setBookingError(
-        error instanceof Error
-          ? error.message
-          : "Không thể đặt lịch khám.",
-      );
+      const errorMessage =
+        lastError instanceof Error
+          ? lastError.message
+          : "Không thể đặt lịch khám.";
+      setBookingError(errorMessage);
+
+      if (lastError instanceof ApiRequestError && lastError.status === 409) {
+        setSlotId(null);
+        setNow(new Date());
+        setAvailabilityReloadKey((key) => key + 1);
+        setStep(1);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -664,7 +703,7 @@ export default function BookingForm() {
         </p>
 
         <Link
-          href={BOOKING_LOGIN_URL}
+          href={loginRedirectUrl}
           className="mt-6 inline-flex rounded-full bg-[#0879AA] px-7 py-3 text-sm font-bold text-white transition hover:bg-[#075A81]"
         >
           Đăng nhập
@@ -741,12 +780,8 @@ export default function BookingForm() {
                   </h2>
 
                   <p className="mt-1 text-[12px] text-[#64748B]">
-                    Chọn chuyên khoa, bác sĩ và thời gian khám
-                    phù hợp với bạn.
-                    <span className="ml-1">
-                      Chỉ nhận đặt từ hiện tại +{" "}
-                      {CUTOFF_HOURS} giờ.
-                    </span>
+                    Chọn chuyên khoa, bác sĩ và khung giờ khám trống tiếp theo
+                    phù hợp với bạn (phòng khám làm việc 08:00 - 18:00).
                   </p>
 
                   {/* SPECIALTY & DOCTOR */}
@@ -833,24 +868,34 @@ export default function BookingForm() {
                     </h3>
 
                     <span className="text-[12px] font-bold text-[#0879AA]">
-                      Tháng {day.getMonth() + 1} /{" "}
-                      {day.getFullYear()}
+                      Tháng {getClinicDateParts(day).month} /{" "}
+                      {getClinicDateParts(day).year}
                     </span>
                   </div>
 
                   <div className="mt-3 grid grid-cols-7 gap-1.5 pb-2 sm:gap-2">
                     {days.map((date, index) => {
                       const active = index === dayIndex;
+                      const parts = getClinicDateParts(date);
 
                       return (
                         <button
                           key={dateKey(date)}
                           type="button"
-                          aria-label={`${WEEKDAY_FULL[date.getDay()]}, ${fmtVN(date)}`}
+                          aria-label={`${formatClinicWeekdayFull(date)}, ${fmtVN(date)}`}
                           title={fmtVN(date)}
                           onClick={() => {
                             setDayIndex(index);
                             setSlotId(null);
+                            setBookingError("");
+                            const isTodaySelected =
+                              dateKey(date) === dateKey(now);
+                            setSession(
+                              isTodaySelected &&
+                                shouldDefaultToAfternoonSession(now)
+                                ? "afternoon"
+                                : "morning",
+                            );
                           }}
                           className={`flex w-full min-w-0 flex-col items-center rounded-xl border py-2.5 transition ${
                             active
@@ -865,13 +910,11 @@ export default function BookingForm() {
                                 : "text-slate-400"
                             }`}
                           >
-                            {date.getDay() === 0
-                              ? "CN"
-                              : `T${date.getDay() + 1}`}
+                            {formatClinicWeekdayShort(date)}
                           </span>
 
                           <span className="text-xl font-extrabold leading-tight">
-                            {date.getDate()}
+                            {parts.day}
                           </span>
 
                           <span
@@ -881,8 +924,7 @@ export default function BookingForm() {
                                 : "text-slate-400"
                             }`}
                           >
-                            {pad(date.getDate())}/
-                            {pad(date.getMonth() + 1)}
+                            {pad(parts.day)}/{pad(parts.month)}
                           </span>
                         </button>
                       );
@@ -970,15 +1012,22 @@ export default function BookingForm() {
                     </p>
                   )}
 
+                  {bookingError && (
+                    <p
+                      role="alert"
+                      className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-600"
+                    >
+                      {bookingError}
+                    </p>
+                  )}
+
                   {!isLoadingAvailability &&
                     !availabilityError &&
                     specialtyId &&
                     displaySlots.length === 0 && (
                       <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-700">
-                        Chưa có ca khám còn trống trong
-                        buổi này. Thử ngày hoặc buổi
-                        khác; chỉ các ca đã công bố và còn
-                        trong thời hạn đặt trước mới hiển thị.
+                        Chưa có ca khám còn trống trong buổi này. Vui lòng thử
+                        chọn buổi hoặc ngày khác.
                       </p>
                     )}
 
@@ -1153,12 +1202,10 @@ export default function BookingForm() {
                     <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1682B1]" />
 
                     <p>
-                      <b>Lưu ý quan trọng:</b> Vui lòng
-                      có mặt tại cơ sở trước giờ hẹn{" "}
-                      <b>15 phút</b> để hoàn tất
-                      thủ tục tiếp nhận. Vui lòng mang
-                      theo <b>CCCD hoặc Hộ chiếu</b>{" "}
-                      để xác minh thông tin bệnh nhân.
+                      <b>Lưu ý quan trọng:</b> Vui lòng có mặt đúng giờ hẹn để
+                      làm thủ tục tiếp nhận (trễ nhất <b>15 phút</b> kể từ giờ
+                      hẹn; quá hạn lịch sẽ tự động bị bỏ qua). Mang theo{" "}
+                      <b>CCCD hoặc Hộ chiếu</b> để xác minh thông tin bệnh nhân.
                     </p>
                   </div>
 
@@ -1194,7 +1241,7 @@ export default function BookingForm() {
                   <div className="mt-6 border-t border-slate-100 pt-5">
                     <button
                       type="button"
-                      onClick={() => setStep(1)}
+                      onClick={goBackToTimeSelection}
                       className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0879AA] transition hover:text-[#075A81]"
                     >
                       <ArrowLeft className="h-3.5 w-3.5" />
@@ -1251,7 +1298,7 @@ export default function BookingForm() {
               label="Ngày khám dự kiến"
             >
               <b className="block text-[#10213E]">
-                {WEEKDAY_FULL[day.getDay()]},{" "}
+                {formatClinicWeekdayFull(day)},{" "}
                 {fmtVN(day)}
               </b>
             </SummaryRow>
@@ -1306,7 +1353,7 @@ export default function BookingForm() {
               <div className="mt-4 text-right">
                 <button
                   type="button"
-                  onClick={() => setStep(1)}
+                  onClick={goBackToTimeSelection}
                   className="text-xs font-bold text-[#0879AA] underline-offset-2 transition hover:underline"
                 >
                   Thay đổi giờ khám

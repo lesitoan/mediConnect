@@ -1,3 +1,4 @@
+import { CLINIC_TIME_ZONE } from "@/lib/date/clinicDate";
 import { getEligibleVisits } from "./services/reviewsService";
 
 export type Visit = {
@@ -19,12 +20,21 @@ function initialsOf(name: string) {
   return last.charAt(0).toUpperCase();
 }
 
-export async function getVisit(code: string): Promise<Visit | null> {
+export async function getVisit(
+  code: string,
+  consultationId?: string,
+): Promise<Visit | null> {
   const eligibleVisits = await getEligibleVisits();
-  const item = eligibleVisits.find(
-    ({ consultation }) =>
-      consultation.careSession.appointment.appointmentCode === code,
-  );
+  const item =
+    (consultationId
+      ? eligibleVisits.find(
+          ({ consultation }) => consultation.id === consultationId,
+        )
+      : undefined) ??
+    eligibleVisits.find(
+      ({ consultation }) =>
+        consultation.careSession.appointment.appointmentCode === code,
+    );
   if (!item) return null;
 
   const { consultation } = item;
@@ -53,7 +63,11 @@ export async function getVisit(code: string): Promise<Visit | null> {
     time: `${startsAt.toLocaleTimeString("vi-VN", {
       hour: "2-digit",
       minute: "2-digit",
-    })} - ${completedAt.toLocaleDateString("vi-VN")}`,
+      hour12: false,
+      timeZone: CLINIC_TIME_ZONE,
+    })} - ${completedAt.toLocaleDateString("vi-VN", {
+      timeZone: CLINIC_TIME_ZONE,
+    })}`,
     diagnosis: "Theo hồ sơ phiên khám",
     room: careSession.specialty.roomCode
       ? `Phòng ${careSession.specialty.roomCode}`

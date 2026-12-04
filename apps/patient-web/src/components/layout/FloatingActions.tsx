@@ -9,6 +9,12 @@ import { ArrowUp, Bot, Calendar, Siren } from "./icons";
 export default function FloatingActions() {
   const [showTop, setShowTop] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [hasOpenedChat, setHasOpenedChat] = useState(false);
+
+  const handleOpenChat = () => {
+    setHasOpenedChat(true);
+    setChatOpen(true);
+  };
 
   useEffect(() => {
     const onScroll = () => setShowTop(window.scrollY > 400);
@@ -17,16 +23,20 @@ export default function FloatingActions() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // Cho phép nơi khác (vd. header) mở popup này
   useEffect(() => {
-    const open = () => setChatOpen(true);
+    const open = () => {
+      setHasOpenedChat(true);
+      setChatOpen(true);
+    };
     window.addEventListener(OPEN_AI_CHAT_EVENT, open);
     return () => window.removeEventListener(OPEN_AI_CHAT_EVENT, open);
   }, []);
 
   return (
     <>
-      {chatOpen && <AiChatWidget onClose={() => setChatOpen(false)} />}
+      {hasOpenedChat && (
+        <AiChatWidget isOpen={chatOpen} onClose={() => setChatOpen(false)} />
+      )}
 
       <div
         className={`fixed bottom-5 right-4 z-40 flex flex-col items-end gap-3 md:right-6 ${
@@ -45,7 +55,7 @@ export default function FloatingActions() {
 
         <button
           type="button"
-          onClick={() => setChatOpen(true)}
+          onClick={handleOpenChat}
           aria-haspopup="dialog"
           className="flex items-center gap-3 rounded-full bg-white py-2 pl-5 pr-2 text-xs font-bold text-[#174A8F] shadow-lg ring-1 ring-slate-200 transition hover:shadow-xl"
         >

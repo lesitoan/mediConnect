@@ -4,17 +4,23 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ChevronRight, Home } from "@/components/layout/icons";
 
-export type PatientBreadcrumbPage = "booking" | "profile" | "appointments";
+export type PatientBreadcrumbPage =
+  | "booking"
+  | "profile"
+  | "health-record"
+  | "appointments";
 
 const PAGE_LABELS: Record<PatientBreadcrumbPage, string> = {
   booking: "Đặt lịch khám",
   profile: "Hồ sơ cá nhân",
+  "health-record": "Hồ sơ sức khỏe",
   appointments: "Lịch sử & Lịch hẹn",
 };
 
 const PAGE_BACKGROUND_CLASSES: Record<PatientBreadcrumbPage, string> = {
   booking: "bg-[#EAF4FE]",
   profile: "bg-[#EAF3FD]",
+  "health-record": "bg-[#EAF3FD]",
   appointments: "bg-[#EAF3FD]",
 };
 
@@ -64,7 +70,7 @@ export default function PatientBreadcrumb({
             <>
               <li>
                 <Link href="/ho-so-suc-khoe" className="font-medium transition hover:text-[#08739B]">
-                  Hồ sơ cá nhân
+                  Hồ sơ sức khỏe
                 </Link>
               </li>
               <li aria-hidden="true"><ChevronRight className="h-3.5 w-3.5 text-[#9AACBC]" /></li>

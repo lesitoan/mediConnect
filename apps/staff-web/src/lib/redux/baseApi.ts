@@ -4,7 +4,7 @@ import { axiosBaseQuery } from "./axiosBaseQuery";
 export const baseApi = createApi({
   reducerPath: "api",
   baseQuery: axiosBaseQuery,
-  tagTypes: ["USERS", "DOCTORS", "SPECIALTIES", "AUDIT_LOGS"],
+  tagTypes: ["USERS", "DOCTORS", "SPECIALTIES", "AUDIT_LOGS", "NOTIFICATIONS"],
   keepUnusedDataFor: 60,
   refetchOnFocus: true,
   refetchOnReconnect: true,
