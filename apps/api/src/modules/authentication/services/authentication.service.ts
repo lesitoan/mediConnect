@@ -2,8 +2,11 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -24,11 +27,13 @@ import {
 import { UsersService } from '../../users/services/users.service';
 import { UserSessionsService } from '../../users/services/user-sessions.service';
 import { OtpService } from './otp.service';
+import { OtpStoreService } from './otp-store.service';
 import { OtpChallengeDto } from '../dto/responses/otp-challenge.dto';
 import { LoginDto } from '../dto/requests/login.dto';
 import { LoginResponseDto } from '../dto/responses/login-response.dto';
 import { RegisterDto } from '../dto/requests/register.dto';
 import { SESSION_ID_PATTERN } from '../constants/token.constant';
+import { SESSION_IDLE_TIMEOUT_MS } from '../constants/token.constant';
 import type { IJwtPayload } from '../../../common/interfaces/jwt-payload.interface';
 
 export interface AuthenticationTokens extends LoginResponseDto {
@@ -49,12 +54,34 @@ export class AuthenticationService {
     private readonly configService: ConfigService,
     private readonly otpService: OtpService,
     private readonly sessions: UserSessionsService,
+    @Optional() private readonly otpStore?: OtpStoreService,
   ) {}
 
   async login(
     input: LoginDto,
     metadata: SessionMetadata = {},
   ): Promise<AuthenticationTokens> {
+    if (this.otpStore) {
+      const ip = metadata.ip?.trim() || 'unknown';
+      const identifier = (input.email ?? input.phone ?? '')
+        .trim()
+        .toLowerCase();
+      if (!(await this.otpStore.throttle(ip, 'LOGIN_IP'))) {
+        throw new HttpException(
+          'Too many requests. Try again later',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+      if (
+        identifier &&
+        !(await this.otpStore.throttle(`${ip}:${identifier}`, 'LOGIN_ACCOUNT'))
+      ) {
+        throw new HttpException(
+          'Too many requests. Try again later',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+    }
     const user = await this.usersService.findForAuthentication(input);
     if (!user?.passwordHash || user.deletedAt !== null || !user.role) {
       throw new UnauthorizedException('Invalid credentials');
@@ -225,7 +252,8 @@ export class AuthenticationService {
           !session ||
           session.userId !== user.id ||
           session.revokedAt ||
-          session.expiresAt.getTime() <= Date.now()
+          session.expiresAt.getTime() <= Date.now() ||
+          session.lastActiveAt.getTime() <= Date.now() - SESSION_IDLE_TIMEOUT_MS
         )
           return null;
         const stored = Buffer.from(session.refreshTokenHash, 'hex');
@@ -360,6 +388,19 @@ export class AuthenticationService {
       ? await this.usersService.findForAuthentication({ email: input.email })
       : null;
     if (existingByPhone || existingByEmail) {
+      if (
+        existingByPhone?.status === UserStatus.PENDING_VERIFICATION &&
+        existingByPhone.role?.name === 'PATIENT' &&
+        existingByPhone.deletedAt === null &&
+        (!existingByEmail || existingByEmail.id === existingByPhone.id)
+      ) {
+        return this.otpService.send(
+          { phone: input.phone },
+          'REGISTER',
+          existingByPhone.id,
+          ip,
+        );
+      }
       throw new ConflictException('Account already exists');
     }
     await this.otpService.assertCanSend({ phone: input.phone }, ip);

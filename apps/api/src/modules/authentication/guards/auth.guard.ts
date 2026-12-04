@@ -82,7 +82,11 @@ export class AuthGuard implements CanActivate {
       payload.iat,
       payload.cv,
     );
-    await this.sessions.assertActive(payload.sid, payload.sub);
+    await this.sessions.assertActive(
+      payload.sid,
+      payload.sub,
+      request.get('x-session-activity') === 'PASSIVE',
+    );
     request.sessionId = payload.sid;
     return true;
   }

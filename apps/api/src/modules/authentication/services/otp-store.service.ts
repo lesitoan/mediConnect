@@ -11,7 +11,9 @@ export type OtpThrottleOperation =
   | 'RESET'
   | 'CONTACT_CHANGE'
   | 'CONTACT_CHANGE_SEND'
-  | 'CONTACT_CHANGE_VERIFY';
+  | 'CONTACT_CHANGE_VERIFY'
+  | 'LOGIN_IP'
+  | 'LOGIN_ACCOUNT';
 export interface OtpRecord {
   id: string;
   scope: string;
@@ -129,7 +131,11 @@ export class OtpStoreService {
           ? [60, 60]
           : operation === 'CONTACT_CHANGE'
             ? [5, 900]
-            : [20, 60];
+            : operation === 'LOGIN_IP'
+              ? [20, 900]
+              : operation === 'LOGIN_ACCOUNT'
+                ? [10, 900]
+                : [20, 60];
     return (
       (await this.redis.eval(
         THROTTLE_SCRIPT,
