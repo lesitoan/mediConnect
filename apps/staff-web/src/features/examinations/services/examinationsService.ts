@@ -302,3 +302,19 @@ export async function completeExamination(id: string, expectedUpdatedAt: string)
     throw toError(error);
   }
 }
+
+export async function confirmExaminationMedicalRecord(
+  careSessionId: string,
+  recordId: string,
+  expectedUpdatedAt: string,
+): Promise<Examination> {
+  try {
+    await axiosClient.post<ApiSuccess<unknown>>(
+      `/examinations/${careSessionId}/medical-records/${recordId}/confirm`,
+      { expectedUpdatedAt },
+    );
+    return getExamination(careSessionId);
+  } catch (error) {
+    throw toError(error);
+  }
+}

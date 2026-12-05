@@ -180,9 +180,9 @@ export default function ProfilePage() {
 
   if (!user) {
     return (
-      <section className="bg-[#F6FAFE] py-20">
-        <div className="mx-auto max-w-lg rounded-2xl bg-white p-10 text-center shadow-[0_6px_24px_rgba(10,90,132,0.08)]">
-          <h1 className="text-xl font-extrabold text-slate-900">
+      <section className="patient-page flex items-center justify-center px-4 py-16">
+        <div className="patient-page-panel w-full max-w-lg p-8 text-center sm:p-10">
+          <h1 className="patient-section-title">
             Vui lòng đăng nhập
           </h1>
           <p className="mt-3 text-sm text-slate-600">
@@ -190,7 +190,7 @@ export default function ProfilePage() {
           </p>
           <Link
             href="/login?next=%2Fho-so-ca-nhan"
-            className="mt-6 inline-flex rounded-full bg-[#0A5A84] px-7 py-3 text-xs font-bold text-white transition hover:bg-[#08486B]"
+            className="mt-6 inline-flex rounded-full bg-[#0A5A84] px-7 py-3 text-sm font-bold text-white transition hover:bg-[#08486B]"
           >
             Đăng nhập
           </Link>
@@ -201,7 +201,7 @@ export default function ProfilePage() {
 
   if (isLoading) {
     return (
-      <section className="bg-[#F6FAFE] py-20">
+      <section className="patient-page flex items-center justify-center px-4 py-16">
         <p className="text-center text-sm text-slate-600" role="status">
           Đang tải hồ sơ sức khỏe...
         </p>
@@ -211,9 +211,9 @@ export default function ProfilePage() {
 
   if (loadError || !profile) {
     return (
-      <section className="bg-[#F6FAFE] py-20">
-        <div className="mx-auto max-w-lg rounded-2xl bg-white p-10 text-center shadow-[0_6px_24px_rgba(10,90,132,0.08)]">
-          <h1 className="text-xl font-extrabold text-slate-900">
+      <section className="patient-page flex items-center justify-center px-4 py-16">
+        <div className="patient-page-panel w-full max-w-lg p-8 text-center sm:p-10">
+          <h1 className="patient-section-title">
             Không thể tải hồ sơ
           </h1>
           <p className="mt-3 text-sm text-red-600" role="alert">
@@ -232,17 +232,17 @@ export default function ProfilePage() {
   }
 
   return (
-    <section className="bg-gradient-to-b from-[#EAF3FD] to-[#F6FAFE] pb-14">
+    <section className="patient-page">
       <PatientBreadcrumb currentPage="profile" />
-      <div className="w-full px-4 sm:px-6 lg:px-10 2xl:px-16">
+      <div className="patient-page-container pb-14 pt-5">
 
         {/* Tiêu đề */}
-        <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-extrabold text-slate-900 md:text-4xl">
+            <h1 className="patient-page-title">
               Hồ Sơ &amp; Thông Tin Cá Nhân
             </h1>
-            <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+            <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
               <span>
                 Mã số bệnh án (PID):{" "}
                 <b className="rounded bg-blue-100 px-1.5 py-0.5 text-[#0A5A84]">
@@ -278,8 +278,8 @@ export default function ProfilePage() {
         )}
 
         {/* Nội dung */}
-        <div className="mt-6 grid items-stretch gap-5 lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-7">
-          <aside className="h-full">
+        <div className="mt-6 grid items-start gap-5 lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-7">
+          <aside className="lg:h-[42rem]">
             <ProfileSidebar
               profile={profile}
               dateOfBirth={form.dateOfBirth}

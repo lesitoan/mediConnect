@@ -107,6 +107,15 @@ export interface Examination {
   pauseReason?: string;
   allergyDetails?: string;
   allergySeverity?: string;
+  allergyRecords?: Array<{
+    id: string;
+    name: string;
+    description: string;
+    reaction: string;
+    severity: string | null;
+    status: string;
+    updatedAt: string;
+  }>;
   phone?: string;
   nationalId?: string;
   appointmentTime?: string;

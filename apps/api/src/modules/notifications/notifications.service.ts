@@ -13,6 +13,7 @@ export class NotificationsService {
     appointmentId: string,
     notificationType: string,
     title: string,
+    extraRecipientUserIds: string[] = [],
   ) {
     const appointment = await tx.appointment.findUniqueOrThrow({
       where: { id: appointmentId },
@@ -33,6 +34,7 @@ export class NotificationsService {
     });
     const ids = [
       appointment.patient.userId,
+      ...extraRecipientUserIds,
       ...appointment.careSessions.map(
         (item) => item.appointmentSlot.doctorSchedule.doctor.userId,
       ),

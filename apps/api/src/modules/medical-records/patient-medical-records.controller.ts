@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Query,
   Post,
+  StreamableFile,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { HttpResponseBodySuccessDto } from '../../common/dto/http-response-body-success.dto';
@@ -82,5 +83,24 @@ export class PatientMedicalRecordsController {
     return new HttpResponseBodySuccessDto(
       await this.records.getConsultation(id, user),
     );
+  }
+
+  @Get('consultations/:id/files/:fileId')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Xem tệp kết quả cận lâm sàng của lần khám' })
+  async getConsultationDiagnosticFile(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('fileId', new ParseUUIDPipe({ version: '4' })) fileId: string,
+    @CurrentUser() user: CurrentUserDto,
+  ) {
+    const file = await this.records.readConsultationDiagnosticFile(
+      id,
+      fileId,
+      user,
+    );
+    return new StreamableFile(file.buffer, {
+      type: file.mimeType,
+      disposition: 'inline',
+    });
   }
 }

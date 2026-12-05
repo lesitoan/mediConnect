@@ -15,6 +15,7 @@ import {
   X,
 } from "@/components/layout/icons";
 import {
+  BOOKABLE_DAYS_AHEAD,
   formatClinicDateKey,
   formatClinicTime,
   formatClinicWeekdayShort,
@@ -316,9 +317,9 @@ export function DetailModal({
 
       {isNoShow && (
         <p className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-relaxed text-rose-700">
-          Lịch hẹn đã quá thời hạn check-in 15 phút kể từ giờ hẹn nên tự động
-          chuyển sang trạng thái bị bỏ qua và không thể check-in lại. Nếu bạn
-          vẫn cần khám, vui lòng đặt lịch hẹn mới.
+          {appt.queue
+            ? "Lượt khám đã chuyển sang trạng thái vắng mặt sau 3 lần gọi vào phòng khám không có mặt. Nếu bạn vẫn cần khám, vui lòng đặt lịch hẹn mới."
+            : "Lịch hẹn đã quá thời hạn check-in 15 phút kể từ giờ hẹn nên tự động chuyển sang trạng thái bị bỏ qua và không thể check-in lại. Nếu bạn vẫn cần khám, vui lòng đặt lịch hẹn mới."}
         </p>
       )}
 
@@ -413,8 +414,6 @@ export function QrModal({
 
 /* ---------- 3. Đổi lịch ---------- */
 
-const DAYS_AHEAD = 10;
-
 export function RescheduleModal({
   appt,
   now,
@@ -434,7 +433,7 @@ export function RescheduleModal({
       new Date(`${datePart}T00:00:00+07:00`).getTime() +
       (mode === "TOMORROW" ? 86_400_000 : 0);
     return Array.from(
-      { length: DAYS_AHEAD },
+      { length: BOOKABLE_DAYS_AHEAD },
       (_, index) => new Date(baseUtcMs + index * 86_400_000),
     );
   }, [bookableDaysSeed]);

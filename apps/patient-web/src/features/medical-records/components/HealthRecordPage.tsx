@@ -16,6 +16,7 @@ import {
 } from "@/features/profiles/services/patientProfileService";
 import { CLINIC_TIME_ZONE } from "@/lib/date/clinicDate";
 import {
+  fetchConsultationDiagnosticFileBlobUrl,
   getMyConsultation,
   getMyConsultations,
   parseConsultationPrescription,
@@ -393,9 +394,9 @@ export default function HealthRecordPage() {
 
   if (!user) {
     return (
-      <section className="bg-[#F6FAFE] py-20">
-        <div className="mx-auto max-w-lg rounded-2xl bg-white p-10 text-center shadow-[0_6px_24px_rgba(10,90,132,0.08)]">
-          <h1 className="text-xl font-extrabold text-slate-900">
+      <section className="patient-page flex items-center justify-center px-4 py-16">
+        <div className="patient-page-panel w-full max-w-lg p-8 text-center sm:p-10">
+          <h1 className="patient-section-title">
             Vui lòng đăng nhập
           </h1>
           <p className="mt-3 text-sm text-slate-600">
@@ -404,7 +405,7 @@ export default function HealthRecordPage() {
           </p>
           <Link
             href="/login?next=%2Fho-so-suc-khoe"
-            className="mt-6 inline-flex rounded-full bg-[#0A5A84] px-7 py-3 text-xs font-bold text-white transition hover:bg-[#08486B]"
+            className="mt-6 inline-flex rounded-full bg-[#0A5A84] px-7 py-3 text-sm font-bold text-white transition hover:bg-[#08486B]"
           >
             Đăng nhập
           </Link>
@@ -420,37 +421,23 @@ export default function HealthRecordPage() {
     Boolean(appliedDateRange.endDate);
 
   return (
-    <section className="bg-gradient-to-b from-[#EAF3FD] to-[#F6FAFE] pb-16">
+    <section className="patient-page">
       <PatientBreadcrumb currentPage="health-record" />
 
-      <div className="w-full px-4 sm:px-6 lg:px-10 2xl:px-16">
-        <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
+      <div className="patient-page-container pb-16 pt-5">
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#0A5A84]">
               Sổ khám bệnh điện tử MediConnect
             </p>
-            <h1 className="mt-1 text-3xl font-extrabold text-[#102B55] md:text-4xl">
+            <h1 className="patient-page-title mt-1">
               Hồ Sơ Sức Khỏe
             </h1>
-            <p className="mt-2 max-w-3xl text-xs leading-relaxed text-slate-500">
+            <p className="patient-page-description">
               Tổng hợp toàn bộ lịch sử khám bệnh đã hoàn tất, chẩn đoán xác
               định, đơn thuốc điện tử, kết quả cận lâm sàng (CLS), tiền sử dị
               ứng và bệnh lý của bạn.
             </p>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <Link
-              href="/ho-so-ca-nhan"
-              className="rounded-full border border-[#0A5A84] bg-white px-5 py-2.5 text-xs font-bold text-[#0A5A84] transition hover:bg-blue-50"
-            >
-              Thông tin cá nhân &amp; Bảo mật
-            </Link>
-            <Link
-              href="/dat-lich"
-              className="rounded-full bg-[#0A5A84] px-5 py-2.5 text-xs font-bold text-white shadow transition hover:bg-[#08486B]"
-            >
-              Đặt lịch khám mới
-            </Link>
           </div>
         </div>
 
@@ -1096,6 +1083,44 @@ export default function HealthRecordPage() {
                               <p className="mt-1 whitespace-pre-wrap rounded-xl border border-slate-200 bg-white p-3.5 text-xs leading-relaxed text-slate-800">
                                 {detail.labResultNotes}
                               </p>
+                            </div>
+                          )}
+
+                          {(detail?.diagnosticFiles?.length ?? 0) > 0 && (
+                            <div className="mt-3">
+                              <p className="text-[11px] font-bold uppercase text-slate-500">
+                                Hình ảnh kết quả đính kèm
+                              </p>
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                {detail?.diagnosticFiles?.map((file) => (
+                                  <button
+                                    key={file.id}
+                                    type="button"
+                                    onClick={() => {
+                                      void fetchConsultationDiagnosticFileBlobUrl(
+                                        summary.id,
+                                        file.id,
+                                      ).then((url) => {
+                                        window.open(
+                                          url,
+                                          "_blank",
+                                          "noopener,noreferrer",
+                                        );
+                                        setTimeout(
+                                          () => URL.revokeObjectURL(url),
+                                          60_000,
+                                        );
+                                      });
+                                    }}
+                                    className="rounded-full border border-blue-200 bg-white px-3 py-1.5 text-xs font-bold text-[#0A5A84] transition hover:bg-blue-50"
+                                  >
+                                    {file.orderRef
+                                      ? `${file.orderRef} · `
+                                      : ""}
+                                    {file.name}
+                                  </button>
+                                ))}
+                              </div>
                             </div>
                           )}
                         </article>
