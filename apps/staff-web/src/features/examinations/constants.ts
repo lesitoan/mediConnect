@@ -38,13 +38,6 @@ export const EXAMINATION_FILTERS = {
   pageSize: 7,
 };
 
-export const DIAGNOSIS_CATALOG = [
-  { code: "I20.0", name: "Cơn đau thắt ngực không ổn định" },
-  { code: "I20.9", name: "Đau thắt ngực, không xác định (Angina pectoris)" },
-  { code: "I10", name: "Tăng huyết áp vô căn (nguyên phát)" },
-  { code: "E78.0", name: "Rối loạn lipid máu nhẹ" },
-];
-
 export const LAB_CATALOG = [
   {
     code: "TDCN-01",

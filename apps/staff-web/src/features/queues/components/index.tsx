@@ -226,7 +226,6 @@ export function QueueManagementView() {
         filters={filters}
         specialties={specialties}
         doctors={doctors}
-        canSelectAllDoctors={!isReceptionReadOnly}
         onFilterChange={(key, value) =>
           setFilters((current) => ({ ...current, [key]: value }))
         }

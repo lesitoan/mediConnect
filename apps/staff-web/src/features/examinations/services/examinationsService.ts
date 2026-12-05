@@ -19,6 +19,7 @@ interface ApiExamination {
   demographics: string | null;
   queueNumber: string | null;
   room: string | null;
+  specialtyCode?: string;
   date: string | null;
   shift: string | null;
   status: Examination["status"];
@@ -69,6 +70,14 @@ export class ExaminationApiError extends Error {
 
 function unwrap<T>(response: { data: ApiSuccess<T> }) {
   return response.data.data;
+}
+
+export async function getPrescriptionOptions(signal?: AbortSignal): Promise<{ name: string; strength: string; route: string }[]> {
+  try {
+    return unwrap(await axiosClient.get<ApiSuccess<{ name: string; strength: string; route: string }[]>>("/examinations/prescription-options", { signal }));
+  } catch (error) {
+    throw toError(error);
+  }
 }
 
 export function mapExamination(item: ApiExamination): Examination {

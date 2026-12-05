@@ -55,7 +55,7 @@ export interface CreateUserInput {
 export interface UpdateUserInput extends Partial<PatientProfileFields> {
   id: string;
   fullName?: string;
-  phone?: string;
+  phone?: string | null;
   role?: UserRole;
   specialtyId?: string;
 }

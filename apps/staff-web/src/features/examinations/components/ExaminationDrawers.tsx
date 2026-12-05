@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 import { X, Search, Pencil, AlertTriangle, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/Input";
+import { Select } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
 import { Card } from "@/components/ui/Card";
 import {
@@ -14,7 +15,8 @@ import {
   DrawerDescription,
   DrawerFooter,
 } from "@/components/ui/Drawer";
-import { DIAGNOSIS_CATALOG } from "../constants";
+import { DIAGNOSIS_SPECIALTIES } from "../diagnosisCatalog";
+import { searchDiagnoses } from "../diagnosisSearch";
 import type { Examination, Diagnosis } from "../types/examinationTypes";
 export function ExaminationDrawers({
   mode,
@@ -25,30 +27,27 @@ export function ExaminationDrawers({
   mode: "DIAGNOSIS" | "RECORDS";
   item: Examination;
   onClose: () => void;
-  onUpdate: (value: Partial<Examination>) => Promise<unknown>;
+  onUpdate: (value: Partial<Examination>) => Promise<Examination | false>;
 }) {
   const [isSaving, setIsSaving] = useState(false);
-  const initialPrimary = DIAGNOSIS_CATALOG.find((diagnosis) =>
-    item.diagnosis.startsWith(`${diagnosis.code} —`),
-  ) ?? (() => {
+  const [baseVersion] = useState(item.updatedAt);
+  const initialPrimary = (() => {
     const [code = "", ...nameParts] = item.diagnosis.split(" — ");
     return { code: code.trim(), name: nameParts.join(" — ").trim() };
   })();
-  const [primary, setPrimary] = useState(initialPrimary);
+  const [primary, setPrimary] = useState<Diagnosis>(initialPrimary);
   const [secondary, setSecondary] = useState<Diagnosis[]>(
     item.secondaryDiagnoses ?? [],
   );
   const [search, setSearch] = useState("");
-  const [notes, setNotes] = useState(
-    item.diagnosisNotes ?? "",
+  const [specialty, setSpecialty] = useState(
+    item.specialtyCode && item.specialtyCode in DIAGNOSIS_SPECIALTIES
+      ? item.specialtyCode
+      : "",
   );
-  const isReadOnly =
-    item.status !== "IN_PROGRESS" || item.isLocked === true;
-  const results = DIAGNOSIS_CATALOG.filter((diagnosis) =>
-    `${diagnosis.code} ${diagnosis.name}`
-      .toLocaleLowerCase("vi")
-      .includes(search.toLocaleLowerCase("vi")),
-  );
+  const [notes, setNotes] = useState(item.diagnosisNotes ?? "");
+  const isReadOnly = item.status !== "IN_PROGRESS" || item.isLocked === true;
+  const results = searchDiagnoses(search, specialty);
   return (
     <Drawer open onOpenChange={(value) => !value && onClose()}>
       <DrawerContent className={mode === "RECORDS" ? "sm:w-xl" : "sm:w-lg"}>
@@ -87,8 +86,8 @@ export function ExaminationDrawers({
                   <AlertTriangle className="size-4" />
                 </p>
                 <p className="mt-2 text-caption leading-relaxed text-muted">
-                  Xem chi tiết dị ứng đã ghi nhận trong hồ sơ ({item.allergyDetails ?? ""}
-                  )
+                  Xem chi tiết dị ứng đã ghi nhận trong hồ sơ (
+                  {item.allergyDetails ?? ""})
                 </p>
               </div>
             </section>
@@ -116,7 +115,9 @@ export function ExaminationDrawers({
                       chọn:
                     </p>
                     <div className="rounded-app-md bg-primary-light p-3">
-                      <p className="text-caption text-primary">{visit.diagnosis}</p>
+                      <p className="text-caption text-primary">
+                        {visit.diagnosis}
+                      </p>
                     </div>
                     <div>
                       <p className="font-semibold">Ghi chú lâm sàng:</p>
@@ -136,9 +137,7 @@ export function ExaminationDrawers({
                 </details>
               ))}
             </section>
-            <p className="text-label text-muted">
-              Hồ sơ minh họa · Không phải dữ liệu bệnh nhân thật.
-            </p>
+            <p className="text-label text-muted">Hồ sơ đã lưu của bệnh nhân.</p>
           </div>
         ) : (
           <>
@@ -226,6 +225,29 @@ export function ExaminationDrawers({
                   />
                   <Search className="absolute right-3 top-2.5 size-4 text-muted" />
                 </div>
+                <label
+                  htmlFor="diagnosis-specialty"
+                  className="mt-3 block text-caption text-muted"
+                >
+                  Gợi ý theo chuyên khoa
+                </label>
+                <Select
+                  id="diagnosis-specialty"
+                  value={specialty}
+                  onChange={(event) => setSpecialty(event.target.value)}
+                  disabled={isReadOnly || isSaving}
+                >
+                  <option value="">Tất cả chuyên khoa</option>
+                  {Object.entries(DIAGNOSIS_SPECIALTIES).map(([code, name]) => (
+                    <option key={code} value={code}>
+                      {name}
+                    </option>
+                  ))}
+                </Select>
+                <p role="status" className="mt-2 text-caption text-muted">
+                  {results.length} chẩn đoán. Tìm theo mã hoặc tên, có hoặc
+                  không dấu.
+                </p>
                 {results.map((diagnosis) => (
                   <Card
                     key={diagnosis.code}
@@ -256,18 +278,57 @@ export function ExaminationDrawers({
                         }
                       }}
                     >
-                      Chọn
+                      {primary.code ? "Thêm CĐ phụ" : "Chọn CĐ chính"}
                     </Button>
                   </Card>
                 ))}
                 {!results.length && (
                   <p className="mt-3 text-caption text-muted">
-                    Không tìm thấy chẩn đoán.
+                    Không tìm thấy trong danh mục chọn lọc. Thử tất cả chuyên
+                    khoa hoặc tra cứu nguồn ICD-10.
                   </p>
                 )}
                 <p className="mt-2 text-label text-muted">
-                  Sau khi chọn, đặt chẩn đoán chính hoặc phụ.
+                  Nguồn:{" "}
+                  <a
+                    href="https://icd10.kcb.vn/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-primary underline"
+                  >
+                    ICD-10 Bộ Y tế
+                  </a>
+                  . Danh mục chọn lọc theo chuyên khoa, bác sĩ xác nhận mã phù
+                  hợp.
                 </p>
+                <details className="mt-3 text-caption">
+                  <summary className="cursor-pointer text-primary">
+                    Nhập mã khác đã tra cứu
+                  </summary>
+                  <p className="my-2 text-muted">
+                    Dùng khi mã phù hợp chưa có trong danh mục. Điền mã và tên
+                    từ nguồn ICD-10, sau đó chọn thêm vào chẩn đoán.
+                  </p>
+                  <ManualDiagnosis
+                    disabled={isReadOnly || isSaving}
+                    onAdd={(diagnosis) => {
+                      if (
+                        primary.code === diagnosis.code ||
+                        secondary.some((value) => value.code === diagnosis.code)
+                      ) {
+                        toast.error("Mã chẩn đoán đã được chọn.");
+                        return false;
+                      }
+                      if (primary.code && secondary.length >= 20) {
+                        toast.error("Tối đa 20 chẩn đoán phụ.");
+                        return false;
+                      }
+                      if (!primary.code) setPrimary(diagnosis);
+                      else setSecondary([...secondary, diagnosis]);
+                      return true;
+                    }}
+                  />
+                </details>
               </section>
               <section>
                 <label
@@ -279,6 +340,7 @@ export function ExaminationDrawers({
                 <Textarea
                   id="diagnosis-notes"
                   rows={4}
+                  maxLength={2000}
                   value={notes}
                   disabled={isReadOnly || isSaving}
                   onChange={(event) => setNotes(event.target.value)}
@@ -302,7 +364,12 @@ export function ExaminationDrawers({
                     code: diagnosis.code.trim(),
                     name: diagnosis.name.trim(),
                   }));
-                  if (secondaryDiagnoses.some((diagnosis) => Boolean(diagnosis.code) !== Boolean(diagnosis.name))) {
+                  if (
+                    secondaryDiagnoses.some(
+                      (diagnosis) =>
+                        Boolean(diagnosis.code) !== Boolean(diagnosis.name),
+                    )
+                  ) {
                     toast.error("Chẩn đoán phụ cần đủ mã và tên");
                     return;
                   }
@@ -311,13 +378,13 @@ export function ExaminationDrawers({
                   );
                   setIsSaving(true);
                   try {
-                    await onUpdate({
+                    const saved = await onUpdate({
                       diagnosis: `${code} — ${name}`,
                       secondaryDiagnoses: validSecondaryDiagnoses,
                       diagnosisNotes: notes,
-                      updatedAt: item.updatedAt,
+                      updatedAt: baseVersion,
                     });
-                    onClose();
+                    if (saved) onClose();
                   } catch {
                     return;
                   } finally {
@@ -332,5 +399,55 @@ export function ExaminationDrawers({
         )}
       </DrawerContent>
     </Drawer>
+  );
+}
+
+function ManualDiagnosis({
+  disabled,
+  onAdd,
+}: {
+  disabled: boolean;
+  onAdd: (diagnosis: Diagnosis) => boolean;
+}) {
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  return (
+    <div className="space-y-2">
+      <label className="block">
+        Mã ICD-10
+        <Input
+          value={code}
+          maxLength={30}
+          disabled={disabled}
+          onChange={(event) => setCode(event.target.value.toUpperCase())}
+        />
+      </label>
+      <label className="block">
+        Tên chẩn đoán
+        <Input
+          value={name}
+          maxLength={500}
+          disabled={disabled}
+          onChange={(event) => setName(event.target.value)}
+        />
+      </label>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={
+          disabled ||
+          !/^[A-Z][0-9]{2}(?:\.[0-9]{1,4})?$/.test(code.trim()) ||
+          !name.trim()
+        }
+        onClick={() => {
+          if (onAdd({ code: code.trim(), name: name.trim() })) {
+            setCode("");
+            setName("");
+          }
+        }}
+      >
+        Thêm chẩn đoán
+      </Button>
+    </div>
   );
 }
