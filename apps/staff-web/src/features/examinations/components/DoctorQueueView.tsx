@@ -68,29 +68,34 @@ export function DoctorQueueView() {
     action: QueueAction;
   } | null>(null);
 
-  const refreshBoard = useCallback(async (signal?: AbortSignal) => {
-    const currentRequestId = ++boardRequestId.current;
-    try {
-      const nextBoard = await getQueueBoard({ date: getClinicDate() }, signal);
-      if (signal?.aborted || currentRequestId !== boardRequestId.current)
-        return;
-      setBoard(nextBoard);
-      setServerTime(Date.now());
-      setIsError(false);
-    } catch (error) {
-      if (signal?.aborted || currentRequestId !== boardRequestId.current)
-        return;
-      setIsError(true);
-      toast.error(
-        getQueueErrorMessage(error, QUEUE_ERROR_MESSAGES.LOAD_FAILED),
-      );
-    } finally {
-      if (!signal?.aborted && currentRequestId === boardRequestId.current) {
-        setIsLoading(false);
-        setIsRefreshing(false);
+  const refreshBoard = useCallback(
+    async (signal?: AbortSignal, isBackground = false) => {
+      const currentRequestId = ++boardRequestId.current;
+      try {
+        const nextBoard = await getQueueBoard({ date: getClinicDate() }, signal);
+        if (signal?.aborted || currentRequestId !== boardRequestId.current)
+          return;
+        setBoard(nextBoard);
+        setServerTime(Date.now());
+        setIsError(false);
+      } catch (error) {
+        if (signal?.aborted || currentRequestId !== boardRequestId.current)
+          return;
+        setIsError(true);
+        if (!isBackground) {
+          toast.error(
+            getQueueErrorMessage(error, QUEUE_ERROR_MESSAGES.LOAD_FAILED),
+          );
+        }
+      } finally {
+        if (!signal?.aborted && currentRequestId === boardRequestId.current) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
-    }
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => {
     const stop = startVisiblePolling(refreshBoard, QUEUE_POLL_INTERVAL_MS);

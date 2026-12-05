@@ -86,11 +86,17 @@ export function useAuth() {
           if (sessionMutationVersion !== startVersion) return;
           if (user.role === "PATIENT") {
             const existing = readStoredSession();
-            saveStoredSession({
-              fullName: user.name,
-              pid: existing?.fullName === user.name ? existing.pid : undefined,
-            });
-            hydratePatientPid(user.name, startVersion);
+            const cachedPid =
+              existing?.fullName === user.name ? existing.pid : undefined;
+            if (!existing || existing.fullName !== user.name) {
+              saveStoredSession({
+                fullName: user.name,
+                pid: cachedPid,
+              });
+            }
+            if (!cachedPid) {
+              hydratePatientPid(user.name, startVersion);
+            }
           } else {
             clearStoredSession();
           }

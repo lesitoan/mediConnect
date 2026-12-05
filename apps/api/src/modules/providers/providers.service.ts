@@ -1,4 +1,6 @@
 import { PublicSearchQueryDto } from '../../common/dto/public-search-query.dto';
+import { getExpiredCheckInCutoff } from '../../common/utils/check-in-grace';
+import { getCurrentTime } from '../../common/utils/e2e-clock';
 import { normalizeSearch } from '../../common/utils/normalize-search';
 import { sqlTable } from '../database/utils/sql-table';
 import {
@@ -433,8 +435,7 @@ export class ProvidersService {
     endsAt: Date | null,
   ): Prisma.LeaveRequestWhereInput {
     return {
-      status: 'APPROVED',
-      requestType: 'ABSENT',
+      status: { in: ['RESOLVING', 'APPROVED'] },
       ...(endsAt ? { startsAt: { lt: endsAt } } : {}),
       OR: [{ endsAt: null }, { endsAt: { gt: startsAt } }],
     };
@@ -475,7 +476,15 @@ export class ProvidersService {
         throw new BadRequestException('Pause must start in the future');
       const affected = await tx.careSession.findMany({
         where: {
-          status: { notIn: ['CANCELLED', 'NO_SHOW'] },
+          status: {
+            notIn: ['CANCELLED', 'NO_SHOW', 'COMPLETED', 'INCOMPLETE'],
+          },
+          NOT: {
+            status: 'SCHEDULED',
+            appointmentSlot: {
+              startsAt: { lt: getExpiredCheckInCutoff(getCurrentTime()) },
+            },
+          },
           appointment: { status: { not: 'CANCELLED' } },
           appointmentSlot: {
             doctorSchedule: { doctorId },

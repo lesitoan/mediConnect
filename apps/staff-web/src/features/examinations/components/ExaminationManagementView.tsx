@@ -291,7 +291,9 @@ export function ExaminationManagementView() {
                                 className="px-0 text-caption font-medium text-primary"
                                 onClick={() => setSelectedId(item.id)}
                               >
-                                {item.status === "COMPLETED"
+                                {["COMPLETED", "WAITING_PAYMENT", "INCOMPLETE"].includes(
+                                  item.status,
+                                )
                                   ? "Xem phiên khám"
                                   : item.status === "WAITING_RESULTS"
                                     ? "Xem KQ & Tiếp tục →"

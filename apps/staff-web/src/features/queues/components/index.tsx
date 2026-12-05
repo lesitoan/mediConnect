@@ -73,7 +73,7 @@ export function QueueManagementView() {
   const detailRequestId = useRef(0);
 
   const refreshBoard = useCallback(
-    async (signal?: AbortSignal) => {
+    async (signal?: AbortSignal, isBackground = false) => {
       if (!currentUser) return;
       const currentRequestId = ++boardRequestId.current;
       const params = {
@@ -96,7 +96,7 @@ export function QueueManagementView() {
           return;
         setIsError(true);
         const status = (error as { status?: number })?.status;
-        if (status === 401 || status === 403) return;
+        if (status === 401 || status === 403 || isBackground) return;
         toast.error(
           error instanceof Error
             ? error.message

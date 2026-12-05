@@ -887,6 +887,11 @@ export class ExaminationsService {
     )
       throw new BadRequestException(['expectedUpdatedAt should not be empty']);
     if (dto.status === 'COMPLETED') {
+      if (hasContentChanges) {
+        throw new BadRequestException(
+          'Vui lòng lưu nội dung khám trước khi hoàn thành phiên khám.',
+        );
+      }
       await this.queues.complete(
         careSessionId,
         user,
@@ -954,7 +959,7 @@ export class ExaminationsService {
               );
           }
           if (
-            hasContentChanges &&
+            (hasContentChanges || dto.status !== undefined) &&
             current.consultation?.updatedAt.getTime() !==
               new Date(dto.expectedUpdatedAt ?? '').getTime()
           )
@@ -1107,8 +1112,8 @@ export class ExaminationsService {
                 : diagnosisInput.primary;
             if (
               !primary &&
-              Array.isArray(current.consultation?.prescription) &&
-              current.consultation.prescription.length > 0
+              Array.isArray(consultation.prescription) &&
+              consultation.prescription.length > 0
             )
               throw new ConflictException(
                 'Cannot remove the primary diagnosis while a prescription exists.',
@@ -1243,14 +1248,17 @@ export class ExaminationsService {
                 matchedIds.add(existing.id);
                 continue;
               }
+              const confirmedInConsultationId = condition.isConfirmed
+                ? consultation.id
+                : null;
               const data = {
                 name: trimmedName,
                 description: condition.note?.trim() ?? '',
-                createdBy: user.id,
                 confirmedBy: condition.isConfirmed
                   ? (doctor?.id ?? null)
                   : null,
                 confirmedAt: condition.isConfirmed ? new Date() : null,
+                confirmedInConsultationId,
                 status: condition.isConfirmed
                   ? ('CONFIRMED' as const)
                   : ('PENDING_CONFIRMATION' as const),
@@ -1266,7 +1274,7 @@ export class ExaminationsService {
                   data: {
                     patientId: current.appointment.patientId,
                     recordType: 'MEDICAL_HISTORY',
-                    confirmedInConsultationId: consultation.id,
+                    createdBy: user.id,
                     ...data,
                   },
                   select: { id: true },
@@ -1346,7 +1354,11 @@ export class ExaminationsService {
                 },
               });
           }
-          if (dto.status === 'PAUSED' || dto.status === 'IN_PROGRESS') {
+          if (
+            dto.status === 'PAUSED' ||
+            (dto.status === 'IN_PROGRESS' &&
+              current.status === CareSessionStatus.PAUSED)
+          ) {
             const labData = this.readLabData(consultation.labOrderNotes);
             const pauseEvents = readUnknownArray(labData.pauseEvents);
             await tx.consultation.update({
@@ -1908,11 +1920,23 @@ export class ExaminationsService {
       }).format(session.appointmentSlot.startsAt),
       allergyDetails: allergyRecords
         .map((record) =>
-          [record.description, record.reaction].filter(Boolean).join(' ? '),
+          [record.description, record.reaction].filter(Boolean).join(' · '),
         )
         .filter(Boolean)
-        .join(' ? '),
-      allergySeverity: allergyRecords[0]?.severity ?? '',
+        .join(' · '),
+      allergySeverity: (() => {
+        const rank: Record<string, number> = {
+          SEVERE: 3,
+          MODERATE: 2,
+          MILD: 1,
+        };
+        const highest = [...allergyRecords].sort(
+          (first, second) =>
+            (rank[second.severity ?? ''] ?? 0) -
+            (rank[first.severity ?? ''] ?? 0),
+        )[0];
+        return highest?.severity ?? '';
+      })(),
       historyConditions: historyRecords.map((record) => ({
         id: record.id,
         name: record.name,

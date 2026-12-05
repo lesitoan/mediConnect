@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FileText, X } from "@/components/layout/icons";
 import {
+  fetchConsultationDiagnosticFileBlobUrl,
   parseConsultationPrescription,
   type ConsultationMedicalRecord,
 } from "@/features/medical-records/services/medicalRecordsService";
@@ -51,6 +52,9 @@ export default function ConsultationRecordModal({
     };
   }, []);
 
+  const [openingFileId, setOpeningFileId] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+
   const parsedPrescription = useMemo(
     () => parseConsultationPrescription(record?.prescription ?? null),
     [record?.prescription],
@@ -60,8 +64,32 @@ export default function ConsultationRecordModal({
     parsedPrescription.items.length > 0 ||
     Boolean(parsedPrescription.fallbackText);
   const hasLabDetails = Boolean(
-    record?.labOrderNotes?.trim() || record?.labResultNotes?.trim(),
+    record?.labOrderNotes?.trim() ||
+      record?.labResultNotes?.trim() ||
+      (record?.diagnosticFiles?.length ?? 0) > 0,
   );
+
+  const handleOpenDiagnosticFile = async (fileId: string) => {
+    if (!record || openingFileId) return;
+    setOpeningFileId(fileId);
+    setFileError(null);
+    try {
+      const url = await fetchConsultationDiagnosticFileBlobUrl(
+        record.id,
+        fileId,
+      );
+      window.open(url, "_blank", "noopener,noreferrer");
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (openError: unknown) {
+      setFileError(
+        openError instanceof Error
+          ? openError.message
+          : "Không thể mở ảnh kết quả cận lâm sàng.",
+      );
+    } finally {
+      setOpeningFileId(null);
+    }
+  };
 
   return (
     <div
@@ -191,7 +219,10 @@ export default function ConsultationRecordModal({
               )}
             </section>
 
-            {(record.clinicalNotes || record.followUpDate) && (
+            {(record.clinicalNotes ||
+              record.patientAdvice ||
+              record.followUpDate ||
+              record.followUpReason) && (
               <section className="rounded-2xl border border-blue-100 bg-white p-5">
                 <h3 className="text-base font-extrabold text-slate-900">
                   Kết luận lâm sàng và hướng xử trí
@@ -201,10 +232,30 @@ export default function ConsultationRecordModal({
                     {record.clinicalNotes}
                   </p>
                 )}
-                {record.followUpDate && (
-                  <p className="mt-3 text-sm font-semibold text-[#0A5A84]">
-                    Ngày hẹn tái khám dự kiến: {formatDate(record.followUpDate)}
-                  </p>
+                {record.patientAdvice && (
+                  <div className="mt-3 rounded-xl border border-blue-100 bg-blue-50/70 p-3.5 text-sm text-slate-700">
+                    <p className="text-xs font-bold uppercase text-[#0A5A84]">
+                      Lời dặn của bác sĩ
+                    </p>
+                    <p className="mt-1 whitespace-pre-wrap leading-relaxed">
+                      {record.patientAdvice}
+                    </p>
+                  </div>
+                )}
+                {(record.followUpDate || record.followUpReason) && (
+                  <div className="mt-3 text-sm text-[#0A5A84]">
+                    {record.followUpDate && (
+                      <p className="font-semibold">
+                        Ngày hẹn tái khám dự kiến:{" "}
+                        {formatDate(record.followUpDate)}
+                      </p>
+                    )}
+                    {record.followUpReason && (
+                      <p className="mt-1 text-xs text-slate-600">
+                        Lý do tái khám: {record.followUpReason}
+                      </p>
+                    )}
+                  </div>
                 )}
               </section>
             )}
@@ -285,6 +336,31 @@ export default function ConsultationRecordModal({
                     <p className="mt-1 whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm leading-relaxed text-slate-700">
                       {record.labResultNotes}
                     </p>
+                  </div>
+                )}
+                {(record.diagnosticFiles?.length ?? 0) > 0 && (
+                  <div className="mt-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      Hình ảnh kết quả đính kèm
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {record.diagnosticFiles?.map((file) => (
+                        <button
+                          key={file.id}
+                          type="button"
+                          disabled={openingFileId === file.id}
+                          onClick={() => void handleOpenDiagnosticFile(file.id)}
+                          className="rounded-full border border-blue-200 bg-blue-50 px-3.5 py-1.5 text-xs font-bold text-[#0A5A84] transition hover:bg-blue-100 disabled:opacity-60"
+                        >
+                          {openingFileId === file.id
+                            ? "Đang mở..."
+                            : `${file.orderRef ? `${file.orderRef} · ` : ""}${file.name}`}
+                        </button>
+                      ))}
+                    </div>
+                    {fileError && (
+                      <p className="mt-2 text-xs text-rose-600">{fileError}</p>
+                    )}
                   </div>
                 )}
               </section>

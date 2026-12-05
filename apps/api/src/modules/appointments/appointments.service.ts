@@ -151,7 +151,21 @@ export class AppointmentsService {
         this.repository.transaction(async (client) => {
           const appointment = await client.appointment.findFirst({
             where: { id, patientId: patient.id },
-            include: { careSessions: { include: { appointmentSlot: true } } },
+            include: {
+              careSessions: {
+                include: {
+                  appointmentSlot: {
+                    include: {
+                      doctorSchedule: {
+                        include: {
+                          doctor: { select: { userId: true } },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
           });
           if (!appointment)
             throw new NotFoundException('Appointment not found');
@@ -160,6 +174,8 @@ export class AppointmentsService {
           const session = appointment.careSessions[0];
           if (!session)
             throw new ConflictException('Appointment session not found');
+          const previousDoctorUserId =
+            session.appointmentSlot?.doctorSchedule.doctor.userId;
           const newSlot = await this.repository.findSlotForBooking(
             input.newAppointmentSlotId,
             client,
@@ -201,15 +217,21 @@ export class AppointmentsService {
             },
             client,
           );
-          const updated = await this.repository.updateAppointment(
+          await this.repository.updateAppointment(
             id,
             { rescheduleCount: { increment: 1 } },
             client,
           );
-          await this.recordChange(client, user, 'APPOINTMENT_RESCHEDULE', id);
-          return updated;
+          await this.recordChange(
+            client,
+            user,
+            'APPOINTMENT_RESCHEDULE',
+            id,
+            previousDoctorUserId ? [previousDoctorUserId] : [],
+          );
         }),
       );
+      return this.repository.findPatientAppointment(patient.id, id);
     } catch (error) {
       if (this.isUniqueConstraintError(error))
         throw new ConflictException(
@@ -221,7 +243,7 @@ export class AppointmentsService {
 
   async cancel(id: string, input: CancelAppointmentDto, user: CurrentUserDto) {
     const patient = await this.requirePatient(user.id);
-    return this.repository.transaction(async (client) => {
+    await this.repository.transaction(async (client) => {
       const appointment = await client.appointment.findFirst({
         where: { id, patientId: patient.id },
         include: { careSessions: { include: { appointmentSlot: true } } },
@@ -236,7 +258,7 @@ export class AppointmentsService {
         },
         data: { status: CareSessionStatus.CANCELLED },
       });
-      const updated = await this.repository.updateAppointment(
+      await this.repository.updateAppointment(
         id,
         {
           status: AppointmentStatus.CANCELLED,
@@ -247,8 +269,8 @@ export class AppointmentsService {
         client,
       );
       await this.recordChange(client, user, 'APPOINTMENT_CANCEL', id);
-      return updated;
     });
+    return this.repository.findPatientAppointment(patient.id, id);
   }
 
   private async requirePatient(userId: string) {
@@ -262,6 +284,7 @@ export class AppointmentsService {
     user: CurrentUserDto,
     actionCode: string,
     appointmentId: string,
+    extraRecipientUserIds: string[] = [],
   ) {
     const title = {
       APPOINTMENT_CREATE: 'Đặt lịch thành công',
@@ -289,6 +312,7 @@ export class AppointmentsService {
       appointmentId,
       actionCode,
       title,
+      extraRecipientUserIds,
     );
   }
 

@@ -240,8 +240,9 @@ export default function AppointmentHistoryCard({
       )}
       {isNoShow && (
         <div className="mt-3 border-t border-rose-100 pt-3 text-[11px] text-rose-700">
-          Lịch hẹn đã quá thời hạn check-in 15 phút nên tự động bị bỏ qua và
-          không thể check-in lại. Nếu cần khám, vui lòng đặt lịch mới.
+          {appt.queue
+            ? "Lượt khám đã chuyển sang vắng mặt sau 3 lần gọi không có mặt. Nếu cần khám, vui lòng đặt lịch mới."
+            : "Lịch hẹn đã quá thời hạn check-in 15 phút nên tự động bị bỏ qua và không thể check-in lại. Nếu cần khám, vui lòng đặt lịch mới."}
         </div>
       )}
     </article>

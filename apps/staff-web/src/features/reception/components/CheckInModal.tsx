@@ -104,7 +104,6 @@ export function CheckInModal({
     setErrorMessage(null);
     try {
       const response = await checkInReceptionAppointment(appointment.id);
-      await onRefetch();
       onSuccess(response);
     } catch (error) {
       const normalizedError = getReceptionError(error);
@@ -160,9 +159,31 @@ export function CheckInModal({
                       </div>
                     </div>
                   </div>
-                  <Badge variant="brand" shape="pill">
-                    Chờ check-in
-                  </Badge>
+                  {isNoShow ? (
+                    <Badge
+                      variant="warning"
+                      shape="pill"
+                      className="bg-error-bg text-error"
+                    >
+                      Quá hạn check-in
+                    </Badge>
+                  ) : isLate ? (
+                    <Badge
+                      variant="warning"
+                      shape="pill"
+                      className="bg-error-bg text-error"
+                    >
+                      Trễ hẹn
+                    </Badge>
+                  ) : isAlreadyCheckedIn ? (
+                    <Badge variant="success" shape="pill">
+                      Đã check-in
+                    </Badge>
+                  ) : (
+                    <Badge variant="brand" shape="pill">
+                      Chờ check-in
+                    </Badge>
+                  )}
                 </div>
               </div>
               <div className="space-y-2.5 rounded-app-xl border border-border bg-surface p-3.5 text-caption">

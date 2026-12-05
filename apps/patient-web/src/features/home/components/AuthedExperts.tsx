@@ -17,9 +17,19 @@ function getDoctorInitials(name: string) {
     .toUpperCase();
 }
 
+function formatDoctorTitle(doctor: PublicDoctor) {
+  const parts: string[] = [];
+  if (doctor.academicTitle === "PROFESSOR") parts.push("GS");
+  if (doctor.academicTitle === "ASSOCIATE_PROFESSOR") parts.push("PGS");
+  if (doctor.qualification) parts.push(doctor.qualification);
+  return parts.length > 0 ? parts.join(" · ") : "Bác sĩ chuyên khoa";
+}
+
 export default function AuthedExperts() {
   const [doctors, setDoctors] = useState<PublicDoctor[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     let isCurrent = true;
@@ -28,7 +38,9 @@ export default function AuthedExperts() {
       .then((items) => {
         if (isCurrent) setDoctors(items);
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (isCurrent) setLoadError(true);
+      })
       .finally(() => {
         if (isCurrent) setIsLoading(false);
       });
@@ -36,62 +48,102 @@ export default function AuthedExperts() {
       isCurrent = false;
       controller.abort();
     };
-  }, []);
+  }, [retryKey]);
 
   const visibleDoctors = doctors.slice(0, 3);
 
   return (
-    <section className="bg-[#EAF3FD] py-12">
-      <div className="mx-auto max-w-7xl px-4">
-        <p className="text-[10px] font-bold uppercase tracking-wide text-[#0A5A84]">
-          Đội ngũ y tế đang tiếp nhận
-        </p>
-        <h2 className="mt-1.5 text-3xl font-extrabold text-slate-900 md:text-4xl">
-          Bác sĩ chuyên khoa tại MediConnect
-        </h2>
+    <section className="border-t-4 border-[#C7DEF7] bg-gradient-to-br from-[#E8F2FE] via-[#F3F8FE] to-[#EAF3FD] py-14 md:py-16">
+      <div className="patient-page-container">
+        <div className="max-w-2xl">
+          <span className="inline-flex rounded-full border border-blue-200 bg-white px-4 py-1.5 text-[11px] font-bold uppercase tracking-wide text-[#174A8F]">
+            Đội ngũ bác sĩ đang tiếp nhận
+          </span>
+          <h2 className="patient-section-title mt-4">
+            Bác sĩ tại MediConnect
+          </h2>
+          <p className="mt-3 text-sm leading-7 text-slate-600">
+            Xem chuyên khoa phụ trách và đặt lịch với bác sĩ phù hợp.
+          </p>
+        </div>
 
         {isLoading ? (
-          <div className="mt-7 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-10 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
             {Array.from({ length: 3 }).map((_, index) => (
               <div
                 key={index}
-                className="h-24 animate-pulse rounded-2xl bg-white/80"
+                className="h-64 animate-pulse rounded-2xl bg-white/80"
               />
             ))}
           </div>
+        ) : loadError ? (
+          <div
+            role="alert"
+            className="mt-8 rounded-2xl border border-red-100 bg-white p-6 text-center"
+          >
+            <p className="text-sm font-semibold text-slate-800">
+              Không thể tải danh sách bác sĩ lúc này.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setIsLoading(true);
+                setLoadError(false);
+                setRetryKey((value) => value + 1);
+              }}
+              className="mt-4 rounded-lg bg-[#174A8F] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#123E78]"
+            >
+              Thử tải lại
+            </button>
+          </div>
+        ) : visibleDoctors.length === 0 ? (
+          <p role="status" className="mt-8 text-sm text-slate-600">
+            Chưa có bác sĩ đang tiếp nhận để hiển thị.
+          </p>
         ) : (
-          <div className="mt-7 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-10 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
             {visibleDoctors.map((doctor) => (
-              <Link
+              <article
                 key={doctor.id}
-                href={`/dat-lich?specialty=${encodeURIComponent(doctor.specialty.id)}&doctor=${encodeURIComponent(doctor.id)}`}
-                className="group flex items-center gap-4 rounded-2xl bg-white p-3.5 shadow-[0_4px_20px_rgba(10,90,132,0.06)] transition duration-200 hover:-translate-y-1 hover:shadow-[0_10px_30px_rgba(10,90,132,0.14)]"
+                className="patient-content-card group flex min-h-64 flex-col overflow-hidden rounded-2xl bg-white transition duration-200 hover:-translate-y-1 hover:shadow-[0_12px_32px_rgba(10,90,132,0.14)]"
               >
-                {doctor.avatarUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={doctor.avatarUrl}
-                    alt={doctor.user.fullName}
-                    className="h-16 w-16 shrink-0 rounded-full object-cover ring-2 ring-white"
-                  />
-                ) : (
-                  <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#2B6CB0] to-[#0A5A84] text-lg font-extrabold text-white ring-2 ring-white">
-                    {getDoctorInitials(doctor.user.fullName)}
+                <div className="flex items-center justify-between gap-3 bg-[#F0F7FF] px-5 py-4">
+                  <div className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#DCEEFF] to-[#EAF5FD] ring-2 ring-white">
+                    {doctor.avatarUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={doctor.avatarUrl}
+                        alt={doctor.user.fullName}
+                        className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                      />
+                    ) : (
+                      <span className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#2B6CB0] to-[#174A8F] text-lg font-extrabold text-white">
+                        {getDoctorInitials(doctor.user.fullName)}
+                      </span>
+                    )}
+                  </div>
+                  <span className="rounded-full bg-white px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-[#174A8F]">
+                    Đang tiếp nhận
                   </span>
-                )}
-                <span className="min-w-0 leading-tight">
-                  <span className="block truncate text-[11px] font-bold text-[#0A5A84]">
-                    {doctor.qualification ?? "Bác sĩ chuyên khoa"} · Phòng{" "}
-                    {doctor.specialty.roomCode}
-                  </span>
-                  <span className="mt-1 block truncate text-lg font-bold text-slate-900 transition group-hover:text-[#0A5A84]">
+                </div>
+                <div className="flex flex-1 flex-col p-5">
+                  <p className="truncate text-xs font-semibold text-[#174A8F]">
+                    {formatDoctorTitle(doctor)}
+                  </p>
+                  <h3 className="mt-1 truncate text-base font-bold text-slate-900">
                     {doctor.user.fullName}
-                  </span>
-                  <span className="mt-0.5 block truncate text-xs text-slate-500">
+                  </h3>
+                  <p className="mt-1 truncate text-sm text-slate-600">
                     {doctor.specialty.name}
-                  </span>
-                </span>
-              </Link>
+                  </p>
+                  <Link
+                    href={`/dat-lich?specialty=${encodeURIComponent(doctor.specialty.id)}&doctor=${encodeURIComponent(doctor.id)}`}
+                    className="mt-auto inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-[#174A8F] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#123E78]"
+                  >
+                    Đặt lịch khám
+                  </Link>
+                </div>
+              </article>
             ))}
           </div>
         )}

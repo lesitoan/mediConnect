@@ -43,6 +43,7 @@ import {
 
 import {
   buildBookableClinicDays,
+  BOOKABLE_DAYS_AHEAD,
   formatClinicDateKey,
   formatClinicDateVN,
   formatClinicTimeValue,
@@ -76,7 +77,6 @@ const SESSIONS = {
 
 type SessionKey = keyof typeof SESSIONS;
 
-const DAYS_AHEAD = 7;
 const SLOT_DURATION_MINUTES = 30;
 const BOOKING_LOGIN_URL = "/login?next=%2Fdat-lich";
 
@@ -105,7 +105,8 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 const dateKey = formatClinicDateKey;
 const fmtVN = formatClinicDateVN;
-const buildDays = (now: Date) => buildBookableClinicDays(now, DAYS_AHEAD);
+const buildDays = (now: Date) =>
+  buildBookableClinicDays(now, BOOKABLE_DAYS_AHEAD);
 const formatTime = formatClinicTimeValue;
 
 // ============================================
@@ -873,7 +874,7 @@ export default function BookingForm() {
                     </span>
                   </div>
 
-                  <div className="mt-3 grid grid-cols-7 gap-1.5 pb-2 sm:gap-2">
+                  <div className="mt-3 -mx-1 flex gap-2 overflow-x-auto px-1 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                     {days.map((date, index) => {
                       const active = index === dayIndex;
                       const parts = getClinicDateParts(date);
@@ -897,7 +898,7 @@ export default function BookingForm() {
                                 : "morning",
                             );
                           }}
-                          className={`flex w-full min-w-0 flex-col items-center rounded-xl border py-2.5 transition ${
+                          className={`flex w-14 shrink-0 flex-col items-center rounded-xl border py-2.5 transition ${
                             active
                               ? "border-[#2B6CB0] bg-[#2B6CB0] text-white shadow-md"
                               : "border-slate-200 bg-white text-slate-700 hover:border-[#2B6CB0]"

@@ -32,7 +32,7 @@ const RECEPTION_QUEUE_STATUS_LABELS: Record<string, string> = {
   WAITING_PAYMENT: "Chờ thanh toán",
   COMPLETED: "Đã hoàn thành",
   INCOMPLETE: "Chưa hoàn tất",
-  NO_SHOW: "Quá hạn check-in",
+  NO_SHOW: "Vắng mặt (bỏ qua 3 lần)",
 };
 
 function clinicToday(): string {

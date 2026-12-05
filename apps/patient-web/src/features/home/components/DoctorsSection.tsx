@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, Star } from "@/components/layout/icons";
+import { Star } from "@/components/layout/icons";
 import {
   getPublicDoctors,
   type PublicDoctor,
@@ -42,6 +42,8 @@ function Stars({ value }: { value: number }) {
 export default function DoctorsSection() {
   const [doctors, setDoctors] = useState<PublicDoctor[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     let isCurrent = true;
@@ -50,7 +52,9 @@ export default function DoctorsSection() {
       .then((items) => {
         if (isCurrent) setDoctors(items);
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (isCurrent) setLoadError(true);
+      })
       .finally(() => {
         if (isCurrent) setIsLoading(false);
       });
@@ -58,41 +62,60 @@ export default function DoctorsSection() {
       isCurrent = false;
       controller.abort();
     };
-  }, []);
+  }, [retryKey]);
 
   const visibleDoctors = doctors.slice(0, 4);
 
   return (
-    <section className="bg-[#F3F7FE] py-16">
-      <div className="mx-auto max-w-7xl px-4">
-        <div className="mx-auto max-w-2xl text-center">
-          <span className="inline-block rounded-full bg-teal-100/80 px-4 py-1.5 text-[11px] font-bold uppercase tracking-wide text-teal-800">
-            Đội ngũ bác sĩ chuyên gia
+    <section className="border-t-4 border-[#C7DEF7] bg-gradient-to-br from-[#E8F2FE] via-[#F3F8FE] to-[#EAF3FD] py-14 md:py-16">
+      <div className="patient-page-container">
+        <div className="max-w-2xl">
+          <span className="inline-flex rounded-full border border-blue-200 bg-white px-4 py-1.5 text-[11px] font-bold uppercase tracking-wide text-[#174A8F]">
+            Đội ngũ bác sĩ đang tiếp nhận
           </span>
-          <h2 className="mt-4 text-3xl font-extrabold text-slate-900 md:text-4xl">
-            Chuyên Gia Y Tế Hàng Đầu
+          <h2 className="patient-section-title mt-4">
+            Bác sĩ tại MediConnect
           </h2>
-          <p className="mt-4 text-[15px] leading-relaxed text-slate-600">
-            Đội ngũ bác sĩ chuyên khoa đang hoạt động tại hệ thống MediConnect,
-            luôn tận tâm vì sức khỏe người bệnh.
+          <p className="mt-3 text-sm leading-7 text-slate-600">
+            Xem chuyên khoa phụ trách và đặt lịch với bác sĩ phù hợp.
           </p>
         </div>
 
         {isLoading ? (
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {Array.from({ length: 4 }).map((_, index) => (
               <div
                 key={index}
-                className="h-80 animate-pulse rounded-2xl bg-white/80"
+                className="h-56 animate-pulse rounded-2xl bg-white/80"
               />
             ))}
           </div>
+        ) : loadError ? (
+          <div
+            role="alert"
+            className="mx-auto mt-10 max-w-xl rounded-2xl border border-red-100 bg-white p-6 text-center"
+          >
+            <p className="text-sm font-semibold text-slate-800">
+              Không thể tải danh sách bác sĩ lúc này.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setIsLoading(true);
+                setLoadError(false);
+                setRetryKey((value) => value + 1);
+              }}
+              className="mt-4 rounded-lg bg-[#174A8F] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#123E78]"
+            >
+              Thử tải lại
+            </button>
+          </div>
         ) : visibleDoctors.length === 0 ? (
-          <p className="mt-10 text-center text-sm text-slate-500">
-            Danh sách bác sĩ đang được cập nhật.
+          <p role="status" className="mt-10 text-center text-sm text-slate-500">
+            Chưa có bác sĩ đang tiếp nhận để hiển thị.
           </p>
         ) : (
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {visibleDoctors.map((doctor) => {
               const title = formatDoctorTitle(doctor);
               const rating =
@@ -103,53 +126,53 @@ export default function DoctorsSection() {
               return (
                 <article
                   key={doctor.id}
-                  className="group flex flex-col overflow-hidden rounded-2xl bg-white shadow-[0_4px_20px_rgba(23,74,143,0.08)] transition duration-200 hover:-translate-y-1 hover:shadow-[0_10px_30px_rgba(23,74,143,0.16)]"
+                  className="patient-content-card group flex min-h-64 flex-col overflow-hidden rounded-2xl bg-white transition duration-200 hover:-translate-y-1 hover:shadow-[0_12px_32px_rgba(10,90,132,0.14)]"
                 >
-                  <div className="relative flex aspect-[4/3.6] w-full items-center justify-center overflow-hidden bg-gradient-to-br from-[#DCEEFF] to-[#EAF5FD]">
-                    {doctor.avatarUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={doctor.avatarUrl}
-                        alt={doctor.user.fullName}
-                        className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                      />
-                    ) : (
-                      <span className="flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-[#2B6CB0] to-[#0A5A84] text-2xl font-extrabold text-white shadow">
-                        {getDoctorInitials(doctor.user.fullName)}
-                      </span>
-                    )}
-                    <span className="absolute bottom-3 left-3 rounded-full bg-[#174A8F]/90 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur">
-                      {doctor.specialty.name}
-                    </span>
-                    <span className="absolute bottom-3 right-3 rounded bg-white/95 px-2 py-1 text-[11px] font-bold text-slate-700 shadow-sm">
-                      Phòng {doctor.specialty.roomCode}
+                  <div className="flex items-center justify-between gap-3 bg-[#F0F7FF] px-5 py-4">
+                    <div className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#DCEEFF] to-[#EAF5FD] ring-2 ring-white">
+                      {doctor.avatarUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={doctor.avatarUrl}
+                          alt={doctor.user.fullName}
+                          className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                        />
+                      ) : (
+                        <span
+                          aria-hidden="true"
+                          className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#2B6CB0] to-[#0A5A84] text-xl font-extrabold text-white"
+                        >
+                          {getDoctorInitials(doctor.user.fullName)}
+                        </span>
+                      )}
+                    </div>
+                    <span className="rounded-full bg-white px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-[#174A8F]">
+                      Đang tiếp nhận
                     </span>
                   </div>
 
-                  <div className="flex flex-1 flex-col px-5 pb-5 pt-4 text-center">
-                    <p className="text-[11px] font-bold uppercase tracking-wide text-[#2B6CB0]">
+                  <div className="flex min-w-0 flex-1 flex-col p-5">
+                    <p className="truncate text-xs font-semibold text-[#174A8F]">
                       {title}
                     </p>
-                    <h3 className="mt-1 text-lg font-bold text-slate-900">
+                    <h3 className="mt-1 truncate text-base font-bold text-slate-900">
                       {doctor.user.fullName}
                     </h3>
-
+                    <p className="mt-1 truncate text-sm text-slate-600">
+                      {doctor.specialty.name}
+                    </p>
                     {rating !== null ? (
-                      <div className="mt-2 flex items-center justify-center gap-2">
+                      <div className="mt-3 flex items-center gap-2">
                         <Stars value={rating} />
                         <span className="text-xs font-semibold text-slate-500">
                           {rating.toFixed(1)} ({doctor.reviewCount})
                         </span>
                       </div>
-                    ) : (
-                      <p className="mt-2 line-clamp-2 text-xs text-slate-500">
-                        {doctor.bio ?? "Tiếp nhận khám ngoại trú theo lịch hẹn."}
-                      </p>
-                    )}
+                    ) : null}
 
                     <Link
                       href={`/dat-lich?specialty=${encodeURIComponent(doctor.specialty.id)}&doctor=${encodeURIComponent(doctor.id)}`}
-                      className="mt-auto block rounded-lg bg-blue-50 py-2.5 text-sm font-bold text-[#174A8F] transition hover:bg-[#174A8F] hover:text-white"
+                      className="mt-4 inline-flex min-h-11 w-full justify-center rounded-lg bg-[#174A8F] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#123E78]"
                     >
                       Đặt lịch khám
                     </Link>
@@ -160,15 +183,16 @@ export default function DoctorsSection() {
           </div>
         )}
 
-        <div className="mt-10 flex justify-center">
-          <Link
-            href="/chuyen-khoa"
-            className="inline-flex items-center gap-2 rounded-xl bg-[#2B6CB0] px-8 py-3.5 text-sm font-bold uppercase text-white shadow transition hover:bg-[#174A8F]"
-          >
-            Xem chuyên khoa &amp; bác sĩ
-            <ArrowRight className="h-4 w-4" />
-          </Link>
-        </div>
+        {!isLoading && !loadError && doctors.length > visibleDoctors.length && (
+          <div className="mt-8 flex justify-center">
+            <Link
+              href="/chuyen-khoa"
+              className="inline-flex items-center gap-2 rounded-xl border border-[#174A8F] px-6 py-3 text-sm font-bold text-[#174A8F] transition hover:bg-blue-50"
+            >
+              Xem thêm bác sĩ
+            </Link>
+          </div>
+        )}
       </div>
     </section>
   );

@@ -2,22 +2,18 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, Stethoscope } from "@/components/layout/icons";
+import { ArrowRight } from "@/components/layout/icons";
 import {
   getPublicSpecialties,
   type PublicSpecialty,
 } from "@/features/specialties/services/specialtiesService";
-
-const TONE_CLASSES = [
-  "bg-blue-100 text-[#0A5A84]",
-  "bg-sky-200 text-[#0A5A84]",
-  "bg-teal-100 text-teal-800",
-  "bg-indigo-100 text-indigo-700",
-] as const;
+import SpecialtyIcon from "@/features/specialties/components/SpecialtyIcon";
 
 export default function AuthedSpecialties() {
   const [specialties, setSpecialties] = useState<PublicSpecialty[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     let isCurrent = true;
@@ -26,7 +22,9 @@ export default function AuthedSpecialties() {
       .then((items) => {
         if (isCurrent) setSpecialties(items);
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (isCurrent) setLoadError(true);
+      })
       .finally(() => {
         if (isCurrent) setIsLoading(false);
       });
@@ -34,7 +32,7 @@ export default function AuthedSpecialties() {
       isCurrent = false;
       controller.abort();
     };
-  }, []);
+  }, [retryKey]);
 
   const visibleSpecialties = specialties.slice(0, 4);
   const countLabel =
@@ -43,20 +41,23 @@ export default function AuthedSpecialties() {
       : "Xem toàn bộ chuyên khoa";
 
   return (
-    <section className="bg-[#F6FAFE] py-12">
-      <div className="mx-auto max-w-7xl px-4">
-        <div className="flex items-end justify-between gap-4">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-wide text-[#0A5A84]">
-              Dịch vụ lâm sàng mũi nhọn
-            </p>
-            <h2 className="mt-1.5 text-3xl font-extrabold text-slate-900 md:text-4xl">
-              Chuyên khoa đang hoạt động
+    <section className="border-y border-blue-100 bg-[#F2F7FE] py-14 md:py-16">
+      <div className="patient-page-container">
+        <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+          <div className="max-w-2xl">
+            <span className="inline-flex rounded-full border border-blue-200 bg-white px-4 py-1.5 text-[11px] font-bold uppercase tracking-wide text-[#174A8F]">
+              Chăm sóc theo chuyên khoa
+            </span>
+            <h2 className="patient-section-title mt-4">
+              Chuyên khoa đang tiếp nhận
             </h2>
+            <p className="mt-3 text-sm leading-7 text-slate-600">
+              Tìm chuyên khoa phù hợp và xem các khung giờ đặt lịch hiện có.
+            </p>
           </div>
           <Link
             href="/chuyen-khoa"
-            className="hidden shrink-0 items-center gap-1.5 text-sm font-bold text-[#0A5A84] transition hover:gap-2.5 sm:inline-flex"
+            className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-xl border border-[#174A8F] bg-white px-5 text-sm font-bold text-[#174A8F] transition hover:bg-blue-50 md:self-auto"
           >
             {countLabel}
             <ArrowRight className="h-4 w-4" />
@@ -72,41 +73,67 @@ export default function AuthedSpecialties() {
               />
             ))}
           </div>
+        ) : loadError ? (
+          <div
+            role="alert"
+            className="mt-8 rounded-2xl border border-red-100 bg-white p-6 text-center"
+          >
+            <p className="text-sm font-semibold text-slate-800">
+              Không thể tải danh sách chuyên khoa lúc này.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setIsLoading(true);
+                setLoadError(false);
+                setRetryKey((value) => value + 1);
+              }}
+              className="mt-4 rounded-lg bg-[#174A8F] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#123E78]"
+            >
+              Thử tải lại
+            </button>
+          </div>
+        ) : visibleSpecialties.length === 0 ? (
+          <p role="status" className="mt-8 text-sm text-slate-600">
+            Chưa có chuyên khoa đang tiếp nhận để hiển thị.
+          </p>
         ) : (
-          <div className="mt-7 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {visibleSpecialties.map((specialty, index) => (
+          <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {visibleSpecialties.map((specialty) => (
               <Link
                 key={specialty.id}
                 href={`/dat-lich?specialty=${encodeURIComponent(specialty.id)}`}
-                className="group rounded-2xl bg-white p-6 shadow-[0_4px_20px_rgba(10,90,132,0.06)] transition duration-200 hover:-translate-y-1 hover:shadow-[0_10px_30px_rgba(10,90,132,0.14)]"
+                aria-label={`Đặt lịch khám ${specialty.name}`}
+                className="patient-content-card group flex min-h-56 flex-col rounded-2xl border-t-4 border-t-[#2B6CB0] bg-white p-5 transition duration-200 hover:-translate-y-1 hover:shadow-[0_12px_32px_rgba(10,90,132,0.14)]"
               >
                 <span
-                  className={`flex h-11 w-11 items-center justify-center rounded-xl ${TONE_CLASSES[index % TONE_CLASSES.length]}`}
+                  className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-100 text-[#174A8F]"
                 >
-                  <Stethoscope className="h-5 w-5" />
+                  <SpecialtyIcon name={specialty.name} className="h-6 w-6" />
                 </span>
-                <h3 className="mt-5 text-lg font-bold text-slate-900 transition group-hover:text-[#0A5A84]">
+                <h3 className="mt-4 text-base font-bold text-slate-900 transition group-hover:text-[#174A8F]">
                   {specialty.name}
                 </h3>
-                <p className="mt-1 text-xs font-semibold text-[#0A5A84]">
-                  Phòng {specialty.roomCode}
-                </p>
-                <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-slate-500">
+                <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-slate-600">
                   {specialty.description ??
-                    "Khám và theo dõi chuyên khoa theo lịch hẹn trực tuyến."}
+                    "Xem thông tin và lịch khám còn trống của chuyên khoa."}
                 </p>
+                <div className="mt-auto flex items-center justify-between gap-2 pt-4 text-xs">
+                  {specialty.roomCode && (
+                    <span className="text-slate-500">
+                      Phòng {specialty.roomCode}
+                    </span>
+                  )}
+                  <span className="ml-auto inline-flex items-center gap-1 font-bold text-[#174A8F]">
+                    Đặt lịch
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </span>
+                </div>
               </Link>
             ))}
           </div>
         )}
 
-        <Link
-          href="/chuyen-khoa"
-          className="mt-6 inline-flex items-center gap-1.5 text-sm font-bold text-[#0A5A84] sm:hidden"
-        >
-          {countLabel}
-          <ArrowRight className="h-4 w-4" />
-        </Link>
       </div>
     </section>
   );

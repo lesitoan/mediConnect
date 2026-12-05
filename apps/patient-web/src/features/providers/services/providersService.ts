@@ -1,4 +1,7 @@
 import { getPublicApiItems } from "@/lib/api/publicApi";
+import { isPlaceholderContent } from "@/lib/isPlaceholderContent";
+
+const SHOULD_FILTER_PLACEHOLDERS = process.env.NODE_ENV === "production";
 
 export type PublicDoctor = {
   id: string;
@@ -22,5 +25,17 @@ export type PublicDoctor = {
 };
 
 export function getPublicDoctors(signal?: AbortSignal) {
-  return getPublicApiItems<PublicDoctor>("/providers", signal);
+  return getPublicApiItems<PublicDoctor>("/providers", signal).then((items) =>
+    items.filter(
+      (doctor) =>
+        doctor.isActive &&
+        (!SHOULD_FILTER_PLACEHOLDERS ||
+          !isPlaceholderContent(
+            doctor.user.fullName,
+            doctor.bio,
+            doctor.specialty.name,
+            doctor.doctorCode,
+          )),
+    ),
+  );
 }

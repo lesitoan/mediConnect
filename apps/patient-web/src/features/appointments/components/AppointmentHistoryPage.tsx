@@ -18,7 +18,6 @@ import {
   Stethoscope,
   X,
 } from "@/components/layout/icons";
-import SecurityNotice from "@/components/layout/SecurityNotice";
 import PatientBreadcrumb from "@/components/layout/PatientBreadcrumb";
 import { useAuth } from "@/features/auth/useAuth";
 import ReviewForm from "@/features/reviews/components/ReviewForm";
@@ -270,6 +269,9 @@ export default function AppointmentHistoryPage() {
   const [rescheduleCode, setRescheduleCode] = useState<string | null>(null);
   const [cancelCode, setCancelCode] = useState<string | null>(null);
   const [reviewCode, setReviewCode] = useState<string | null>(null);
+  const [reviewConsultationId, setReviewConsultationId] = useState<
+    string | null
+  >(null);
   const [reviewVisit, setReviewVisit] =
     useState<Awaited<ReturnType<typeof getVisit>>>(null);
   const [reviewDetails, setReviewDetails] = useState<ReviewDetails | null>(
@@ -322,7 +324,7 @@ export default function AppointmentHistoryPage() {
     }
 
     let isCurrent = true;
-    getVisit(reviewCode)
+    getVisit(reviewCode, reviewConsultationId ?? undefined)
       .then(async (visit) => {
         if (isCurrent) setReviewVisit(visit);
         if (visit?.alreadyReviewed && visit.consultationId) {
@@ -348,7 +350,7 @@ export default function AppointmentHistoryPage() {
     return () => {
       isCurrent = false;
     };
-  }, [reviewCode]);
+  }, [reviewCode, reviewConsultationId]);
 
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -372,8 +374,8 @@ export default function AppointmentHistoryPage() {
 
   const upcomingCount = now
     ? displayItems.filter((appointment) =>
-        isUpcomingAppointment(appointment, now),
-      ).length
+      isUpcomingAppointment(appointment, now),
+    ).length
     : 0;
   const historyCount = displayItems.length - upcomingCount;
 
@@ -544,9 +546,9 @@ export default function AppointmentHistoryPage() {
 
   if (!user) {
     return (
-      <section className="bg-[#F6FAFE] py-20">
-        <div className="mx-auto max-w-lg rounded-2xl bg-white p-10 text-center shadow-[0_6px_24px_rgba(10,90,132,0.08)]">
-          <h1 className="text-xl font-extrabold text-slate-900">
+      <section className="patient-page flex items-center justify-center px-4 py-16">
+        <div className="patient-page-panel w-full max-w-lg p-8 text-center sm:p-10">
+          <h1 className="patient-section-title">
             Vui lòng đăng nhập
           </h1>
           <p className="mt-3 text-sm text-slate-600">
@@ -554,7 +556,7 @@ export default function AppointmentHistoryPage() {
           </p>
           <Link
             href="/login?next=%2Flich-su-lich-hen"
-            className="mt-6 inline-flex rounded-full bg-[#0A5A84] px-7 py-3 text-xs font-bold text-white transition hover:bg-[#08486B]"
+            className="mt-6 inline-flex rounded-full bg-[#0A5A84] px-7 py-3 text-sm font-bold text-white transition hover:bg-[#08486B]"
           >
             Đăng nhập
           </Link>
@@ -579,6 +581,7 @@ export default function AppointmentHistoryPage() {
           setIsReviewEditing(false);
           setIsReviewLoading(true);
           setReviewError(null);
+          setReviewConsultationId(x.consultationId ?? null);
           setReviewCode(x.code);
         }}
         onMedicalRecord={(x) => {
@@ -589,19 +592,19 @@ export default function AppointmentHistoryPage() {
     );
 
   return (
-    <section className="bg-gradient-to-b from-[#EAF3FD] to-[#F6FAFE] pb-16">
+    <section className="patient-page">
       <PatientBreadcrumb currentPage="appointments" />
-      <div className="w-full px-4 sm:px-6 lg:px-10 2xl:px-16">
+      <div className="patient-page-container pb-16 pt-5">
         {/* Tiêu đề */}
-        <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="flex flex-wrap items-center gap-3 text-3xl font-extrabold text-[#102B55] md:text-4xl">
+            <h1 className="patient-page-title flex flex-wrap items-center gap-3">
               <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#DCEEFF] text-[#0A5A84] shadow-sm">
                 <Calendar className="h-7 w-7" />
               </span>
               {tab === "upcoming" ? "Lịch khám sắp tới" : "Lịch sử lịch hẹn"}
             </h1>
-            <p className="mt-2 max-w-3xl text-xs leading-relaxed text-slate-500">
+            <p className="patient-page-description">
               <b className="text-[#0A5A84]">Chính sách lịch hẹn:</b>{" "}
               Đổi hoặc hủy lịch trước tối thiểu 2 giờ. Vui lòng check-in đúng
               giờ hẹn (trễ nhất 15 phút); quá thời hạn này lịch hẹn sẽ tự động
@@ -611,7 +614,7 @@ export default function AppointmentHistoryPage() {
           <div className="flex flex-wrap gap-3">
             <Link
               href="/dat-lich"
-              className="inline-flex items-center gap-2 rounded-full bg-[#0A5A84] px-5 py-3 text-xs font-bold text-white shadow transition hover:bg-[#08486B]"
+              className="inline-flex items-center gap-2 rounded-full bg-[#0A5A84] px-5 py-3 text-sm font-bold text-white shadow transition hover:bg-[#08486B]"
             >
               <Plus className="h-4 w-4" />
               Đặt lịch khám mới
@@ -753,16 +756,16 @@ export default function AppointmentHistoryPage() {
                   aria-selected={active}
                   onClick={() => setTab(key)}
                   className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition ${active
-                      ? "bg-[#0A5A84] text-white shadow"
-                      : "text-slate-600 hover:text-[#0A5A84]"
+                    ? "bg-[#0A5A84] text-white shadow"
+                    : "text-slate-600 hover:text-[#0A5A84]"
                     }`}
                 >
                   <Ico className="h-4 w-4" />
                   {label}
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] ${active
-                        ? "bg-white text-[#0A5A84]"
-                        : "bg-white/80 text-slate-600"
+                      ? "bg-white text-[#0A5A84]"
+                      : "bg-white/80 text-slate-600"
                       }`}
                   >
                     {count}
@@ -800,8 +803,8 @@ export default function AppointmentHistoryPage() {
               </div>
             </div>
           ) : (
-            <div className="grid items-stretch gap-4 lg:h-[600px] lg:grid-cols-[minmax(0,2.3fr)_minmax(250px,0.7fr)]">
-              <div className="flex h-full min-w-0 flex-col gap-3">
+            <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2.3fr)_minmax(250px,0.7fr)]">
+              <div className="flex min-w-0 flex-col gap-3">
                 <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-[#DCECF8] bg-white p-3 shadow-[0_4px_14px_rgba(28,79,132,0.06)]">
                   <div className="flex min-w-[220px] flex-1 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 focus-within:border-[#2B6CB0] focus-within:ring-2 focus-within:ring-[#2B6CB0]/20">
                     <Search className="h-4 w-4 text-slate-400" />
@@ -849,7 +852,7 @@ export default function AppointmentHistoryPage() {
                 </div>
 
                 {isEmptyResult ? (
-                  <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-[#DCECF8] bg-white px-6 py-12 text-center shadow-[0_6px_20px_rgba(28,79,132,0.05)]">
+                  <div className="flex min-h-64 flex-col items-center justify-center rounded-2xl border border-[#DCECF8] bg-white px-6 py-12 text-center shadow-[0_6px_20px_rgba(28,79,132,0.05)]">
                     <p className="text-sm font-bold text-slate-800">
                       {hasActiveFilter
                         ? "Không tìm thấy lịch hẹn phù hợp với bộ lọc"
@@ -872,20 +875,14 @@ export default function AppointmentHistoryPage() {
                           Xóa bộ lọc
                         </button>
                       )}
-                      <Link
-                        href="/dat-lich"
-                        className="inline-flex rounded-full bg-[#0A5A84] px-6 py-2.5 text-xs font-bold text-white transition hover:bg-[#08486B]"
-                      >
-                        Đặt lịch khám mới
-                      </Link>
                     </div>
                   </div>
                 ) : tab === "upcoming" ? (
-                  <div className="flex-1 space-y-3 overflow-y-auto rounded-2xl border border-[#DCECF8] bg-white p-3 shadow-[0_6px_20px_rgba(28,79,132,0.05)]">
+                  <div className="space-y-3 rounded-2xl border border-[#DCECF8] bg-white p-3 shadow-[0_6px_20px_rgba(28,79,132,0.05)]">
                     {list.map((appointment) => card(appointment))}
                   </div>
                 ) : (
-                  <div className="flex-1 overflow-x-hidden overflow-y-auto rounded-2xl border border-[#DCECF8] bg-white shadow-[0_6px_20px_rgba(28,79,132,0.05)]">
+                  <div className="overflow-x-hidden rounded-2xl border border-[#DCECF8] bg-white shadow-[0_6px_20px_rgba(28,79,132,0.05)]">
                     {historyGroups.map(([groupKey, appointments]) => {
                       const groupDate = appointmentDate(appointments[0]);
                       return (
@@ -1007,8 +1004,8 @@ export default function AppointmentHistoryPage() {
                 )}
               </div>
 
-              <aside className="flex min-h-full flex-col gap-4">
-                <section className="flex-1 rounded-2xl border border-[#DCECF8] bg-white p-4">
+              <aside className="flex flex-col gap-4 lg:self-start">
+                <section className="rounded-2xl border border-[#DCECF8] bg-white p-4">
                   <div className="flex items-start gap-3 border-b border-slate-100 pb-3">
                     <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EAF4FE] text-[#0879AA]">
                       <BarChart className="h-5 w-5" />
@@ -1039,7 +1036,7 @@ export default function AppointmentHistoryPage() {
                   </div>
                 </section>
 
-                <section className="flex-1 rounded-2xl border border-[#DCECF8] bg-white p-4">
+                <section className="rounded-2xl border border-[#DCECF8] bg-white p-4">
                   <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
                     <Calendar className="h-5 w-5 text-[#0879AA]" />
                     <h2 className="text-sm font-extrabold text-[#16345E]">
@@ -1109,11 +1106,6 @@ export default function AppointmentHistoryPage() {
             </div>
           )}
         </div>
-      </div>
-
-      {/* Card bảo mật (phía trên footer) */}
-      <div className="mx-auto mt-10 max-w-7xl px-4">
-        <SecurityNotice />
       </div>
 
       {/* Popup */}
