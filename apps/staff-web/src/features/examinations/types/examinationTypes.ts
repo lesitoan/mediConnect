@@ -76,6 +76,7 @@ export interface Examination {
   demographics: string;
   queueNumber: string;
   room: string;
+  specialtyCode?: string;
   date: string;
   shift: string;
   status: ExaminationStatus;

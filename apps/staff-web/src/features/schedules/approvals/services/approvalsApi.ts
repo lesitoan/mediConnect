@@ -182,6 +182,7 @@ export const approvalsApi = baseApi
                 { type: "SCHEDULE_APPROVALS", id: "LIST" },
                 { type: "SCHEDULE_APPROVALS", id: input.id },
                 { type: "SCHEDULES", id: "LIST" },
+                { type: "APPOINTMENT_EXCEPTIONS", id: "LIST" },
               ],
       }),
       rejectScheduleRequest: build.mutation<
@@ -203,6 +204,7 @@ export const approvalsApi = baseApi
                 { type: "SCHEDULE_APPROVALS", id: "LIST" },
                 { type: "SCHEDULE_APPROVALS", id: input.id },
                 { type: "SCHEDULES", id: "LIST" },
+                { type: "APPOINTMENT_EXCEPTIONS", id: "LIST" },
               ],
       }),
       proposeApprovalException: build.mutation<
