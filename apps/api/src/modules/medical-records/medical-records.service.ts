@@ -165,7 +165,7 @@ export class MedicalRecordsService {
     this.assertPatient(user);
     if (!user.permissions.includes(PermissionEnum.MEDICAL_RECORDS_WRITE_ME))
       throw new ForbiddenException(
-        'KhÃ´ng cÃ³ quyá»n cáº­p nháº­t tiá»n sá»­ vÃ  dá»‹ á»©ng cá»§a chÃ­nh mÃ¬nh.',
+        'Kh\u00f4ng c\u00f3 quy\u1ec1n c\u1eadp nh\u1eadt ti\u1ec1n s\u1eed v\u00e0 d\u1ecb \u1ee9ng c\u1ee7a ch\u00ednh m\u00ecnh.',
       );
     const patient = await this.prisma.patient.findUnique({
       where: { userId: user.id },
@@ -173,7 +173,7 @@ export class MedicalRecordsService {
     });
     if (!patient)
       throw new NotFoundException(
-        'ChÆ°a cÃ³ há»“ sÆ¡ bá»‡nh nhÃ¢n liÃªn káº¿t.',
+        'Ch\u01b0a c\u00f3 h\u1ed3 s\u01a1 b\u1ec7nh nh\u00e2n li\u00ean k\u1ebft.',
       );
     return this.prisma.patientMedicalRecord.create({
       data: {
@@ -262,11 +262,19 @@ export class MedicalRecordsService {
       throw new NotFoundException(
         'Không tìm thấy hồ sơ khám đã hoàn tất của bạn.',
       );
-    const { careSession, followUpDate, labOrderNotes, ...data } = consultation;
+    const {
+      careSession,
+      followUpDate,
+      labOrderNotes,
+      labResultNotes,
+      ...data
+    } = consultation;
     const { patient, ...appointment } = careSession.appointment;
     return {
       ...data,
       labOrderNotes: this.sanitizeLabOrderNotes(labOrderNotes),
+      labResultNotes:
+        labResultNotes ?? this.extractLabResultNotes(labOrderNotes),
       appointment,
       patient: {
         ...patient,
@@ -300,6 +308,39 @@ export class MedicalRecordsService {
       return services.length ? services.join('; ') : null;
     } catch {
       return raw;
+    }
+  }
+
+  private extractLabResultNotes(raw: string | null): string | null {
+    if (!raw) return null;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (
+        typeof parsed !== 'object' ||
+        parsed === null ||
+        Array.isArray(parsed)
+      )
+        return null;
+      const data = parsed as Record<string, unknown>;
+      const entries = Array.isArray(data.results)
+        ? (data.results as unknown[])
+            .map((entry) => {
+              if (typeof entry !== 'object' || entry === null) return '';
+              const record = entry as Record<string, unknown>;
+              const ref =
+                typeof record.orderRef === 'string'
+                  ? record.orderRef.trim()
+                  : '';
+              const result =
+                typeof record.result === 'string' ? record.result.trim() : '';
+              if (!result) return '';
+              return ref ? `${ref}: ${result}` : result;
+            })
+            .filter(Boolean)
+        : [];
+      return entries.length ? entries.join('\n') : null;
+    } catch {
+      return null;
     }
   }
 

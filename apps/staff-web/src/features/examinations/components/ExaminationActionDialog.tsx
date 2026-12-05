@@ -47,6 +47,7 @@ const TITLES: Record<ModalAction, string> = {
   TRANSFER: "Chuyển chuyên khoa nội bộ",
   FOLLOW_UP: "Hẹn tái khám",
   COMPLETE: "Hoàn thành phiên khám",
+  PAUSE: "Tạm dừng phiên khám",
   WAIT_RESULTS: "Xác nhận chờ kết quả cận lâm sàng",
 };
 const LABELS: Record<ModalAction, string> = {
@@ -54,6 +55,7 @@ const LABELS: Record<ModalAction, string> = {
   TRANSFER: "Xác nhận chuyển khoa",
   FOLLOW_UP: "Lưu đề xuất tái khám",
   COMPLETE: "Hoàn thành khám",
+  PAUSE: "Xác nhận tạm dừng",
   WAIT_RESULTS: "Xác nhận chuyển trạng thái",
 };
 export function ExaminationActionDialog({
@@ -62,6 +64,7 @@ export function ExaminationActionDialog({
   onClose,
   onUpdate,
   onComplete,
+  onPause,
   onIncomplete,
 }: {
   action: ModalAction;
@@ -69,6 +72,7 @@ export function ExaminationActionDialog({
   onClose: () => void;
   onUpdate: (changes: Partial<Examination>) => Promise<unknown>;
   onComplete: () => Promise<unknown>;
+  onPause: (reason: string) => Promise<unknown>;
   onIncomplete: (reason: string, plan: string) => Promise<unknown>;
 }) {
   const [conditions, setConditions] = useState<HistoryCondition[]>(
@@ -89,6 +93,10 @@ export function ExaminationActionDialog({
   const [surgery, setSurgery] = useState(item.surgicalHistory ?? "");
   const [medications, setMedications] = useState(item.currentMedications ?? "");
   const [risk, setRisk] = useState(item.riskFactors ?? "");
+  const [pauseReason, setPauseReason] = useState(item.pauseReason ?? "");
+  const [isIncompleteMode, setIsIncompleteMode] = useState(false);
+  const [incompleteReason, setIncompleteReason] = useState("");
+  const [incompletePlan, setIncompletePlan] = useState("");
   useEffect(() => {
     if (action !== "TRANSFER") return;
     void searchReceptionSpecialties().then((values) => {
@@ -144,9 +152,48 @@ export function ExaminationActionDialog({
         followUpReason: String(data.get("reason") ?? ""),
         patientAdvice: String(data.get("advice") ?? ""),
       };
+    } else if (action === "PAUSE") {
+      const trimmedReason = pauseReason.trim();
+      if (!trimmedReason) {
+        setError("Vui lòng nhập lý do tạm dừng phiên khám.");
+        return;
+      }
+      setIsSaving(true);
+      isSubmitting.current = true;
+      try {
+        await onPause(trimmedReason);
+        toast.success("Đã tạm dừng phiên khám.");
+        onClose();
+      } catch {
+        return;
+      } finally {
+        isSubmitting.current = false;
+        setIsSaving(false);
+      }
+      return;
     } else if (action === "WAIT_RESULTS")
       changes = { status: "WAITING_RESULTS" };
-    else {
+    else if (action === "COMPLETE" && isIncompleteMode) {
+      const trimmedReason = incompleteReason.trim();
+      const trimmedPlan = incompletePlan.trim();
+      if (!trimmedReason || !trimmedPlan) {
+        setError("Vui lòng nhập đầy đủ lý do và hướng xử trí tiếp theo.");
+        return;
+      }
+      setIsSaving(true);
+      isSubmitting.current = true;
+      try {
+        await onIncomplete(trimmedReason, trimmedPlan);
+        toast.success("Đã đánh dấu phiên khám chưa hoàn chỉnh.");
+        onClose();
+      } catch {
+        return;
+      } finally {
+        isSubmitting.current = false;
+        setIsSaving(false);
+      }
+      return;
+    } else {
       if (!canCompleteExamination(item)) {
         setError("Cần có ghi chú lâm sàng, chẩn đoán và trạng thái đang khám.");
         return;
@@ -179,9 +226,9 @@ export function ExaminationActionDialog({
         <DialogHeader className="bg-surface p-6">
           <DialogTitle>{TITLES[action]}</DialogTitle>
           <DialogDescription>
-            {action === "WAIT_RESULTS"
-              ? `Phiên khám ${item.id} · ${item.patientName}`
-              : `${item.patientName} · ${action === "HISTORY" ? item.patientCode : item.id}`}
+            {action === "WAIT_RESULTS" || action === "PAUSE"
+              ? `Phiên khám ${item.appointmentCode || item.id} · ${item.patientName}`
+              : `${item.patientName} · ${action === "HISTORY" ? item.patientCode : item.appointmentCode || item.id}`}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit}>
@@ -194,17 +241,25 @@ export function ExaminationActionDialog({
                       <AlertTriangle className="size-4" />
                       Dị ứng & chống chỉ định
                     </h3>
-                    <span className="bg-danger-bg px-2 py-1 text-label font-semibold text-danger">
-                      Nghiêm trọng
-                    </span>
+                    {item.allergy !== "Chưa ghi nhận" && (
+                      <span className="bg-danger-bg px-2 py-1 text-label font-semibold text-danger">
+                        {item.allergySeverity === "SEVERE"
+                          ? "Nặng"
+                          : item.allergySeverity === "MODERATE"
+                            ? "Trung bình"
+                            : item.allergySeverity === "MILD"
+                              ? "Nhẹ"
+                              : "Đã ghi nhận"}
+                      </span>
+                    )}
                   </div>
                   <p className="mt-2 text-body font-bold">{item.allergy}</p>
                   <p className="mt-2 text-caption text-muted">
                     {item.allergyDetails ?? ""}
                   </p>
                   <div className="mt-3 flex justify-between gap-2 border-t border-error-border pt-2 text-label text-muted">
-                    <span>Đã xác nhận bởi BS. CKII Vũ Đình Trọng</span>
-                    <span className="text-primary">Xem / Xác nhận nếu cần</span>
+                    <span>Đồng bộ trực tiếp từ hồ sơ bệnh nhân</span>
+                    <span className="text-primary">Đối chiếu khi kê đơn</span>
                   </div>
                 </section>
                 <section>
@@ -705,6 +760,77 @@ export function ExaminationActionDialog({
                 </p>
               </>
             )}
+            {action === "PAUSE" && (
+              <div className="space-y-3">
+                <p className="text-caption text-muted">
+                  Tạm dừng phiên khám hiện tại để xử lý tình huống phát sinh.
+                  Bạn có thể tiếp tục lại phiên khám sau khi hoàn tất.
+                </p>
+                <div>
+                  <label
+                    htmlFor="pause-examination-reason"
+                    className="mb-1.5 block text-caption font-semibold"
+                  >
+                    Lý do tạm dừng <span className="text-error-text">*</span>
+                  </label>
+                  <Textarea
+                    id="pause-examination-reason"
+                    rows={3}
+                    value={pauseReason}
+                    onChange={(event) => {
+                      setPauseReason(event.target.value);
+                      if (error) setError("");
+                    }}
+                    placeholder="Ví dụ: Hội chẩn khẩn, chờ người nhà bổ sung hồ sơ..."
+                  />
+                </div>
+              </div>
+            )}
+            {action === "COMPLETE" && isIncompleteMode && (
+              <div className="space-y-3 rounded-app-lg border border-border bg-surface-hover p-4">
+                <p className="text-body font-semibold text-foreground">
+                  Đánh dấu phiên khám chưa hoàn chỉnh
+                </p>
+                <div>
+                  <label
+                    htmlFor="incomplete-reason"
+                    className="mb-1.5 block text-caption font-semibold"
+                  >
+                    Lý do kết thúc chưa hoàn chỉnh{" "}
+                    <span className="text-error-text">*</span>
+                  </label>
+                  <Textarea
+                    id="incomplete-reason"
+                    rows={2}
+                    value={incompleteReason}
+                    onChange={(event) => {
+                      setIncompleteReason(event.target.value);
+                      if (error) setError("");
+                    }}
+                    placeholder="Ví dụ: Bệnh nhân xin về sớm, chuyển cấp cứu..."
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="incomplete-plan"
+                    className="mb-1.5 block text-caption font-semibold"
+                  >
+                    Hướng xử trí / Kế hoạch tiếp theo{" "}
+                    <span className="text-error-text">*</span>
+                  </label>
+                  <Textarea
+                    id="incomplete-plan"
+                    rows={2}
+                    value={incompletePlan}
+                    onChange={(event) => {
+                      setIncompletePlan(event.target.value);
+                      if (error) setError("");
+                    }}
+                    placeholder="Ví dụ: Hẹn quay lại làm xét nghiệm bổ sung..."
+                  />
+                </div>
+              </div>
+            )}
             {error && (
               <p role="alert" className="text-caption text-error-text">
                 {error}
@@ -715,28 +841,16 @@ export function ExaminationActionDialog({
             {action === "COMPLETE" && (
               <button
                 type="button"
-                disabled={isSaving || !item.complaint.trim() || !(item.patientAdvice ?? item.clinicalNotes).trim()}
-                onClick={async () => {
-                  if (isSubmitting.current || !item.complaint.trim()) return;
-                  const plan = item.patientAdvice?.trim() || item.clinicalNotes.trim();
-                  if (!plan) return;
-                  isSubmitting.current = true;
-                  setIsSaving(true);
-                  try {
-                    await onIncomplete(item.complaint.trim(), plan);
-                    toast.success("Đã đánh dấu phiên khám chưa hoàn chỉnh.");
-                    onClose();
-                  } catch {
-                    return;
-                  } finally {
-                    isSubmitting.current = false;
-                    setIsSaving(false);
-                  }
+                disabled={isSaving}
+                onClick={() => {
+                  setIsIncompleteMode((current) => !current);
+                  setError("");
                 }}
-                title="Chưa có nghiệp vụ kết thúc chưa hoàn chỉnh trong bản xem thử"
                 className="mr-auto text-label text-muted underline"
               >
-                Kết thúc chưa hoàn chỉnh
+                {isIncompleteMode
+                  ? "Quay lại hoàn thành khám"
+                  : "Kết thúc chưa hoàn chỉnh"}
               </button>
             )}
             <Button type="button" variant="outline" disabled={isSaving} onClick={onClose}>
@@ -748,12 +862,18 @@ export function ExaminationActionDialog({
               type="submit"
               disabled={
                 isSaving ||
-                (action === "COMPLETE" && !canCompleteExamination(item)) ||
+                (action === "PAUSE" && !pauseReason.trim()) ||
+                (action === "COMPLETE" &&
+                  (isIncompleteMode
+                    ? !incompleteReason.trim() || !incompletePlan.trim()
+                    : !canCompleteExamination(item))) ||
                 (action === "WAIT_RESULTS" &&
                   (item.status !== "IN_PROGRESS" || !item.labOrders.trim()))
               }
             >
-              {LABELS[action]}
+              {action === "COMPLETE" && isIncompleteMode
+                ? "Xác nhận chưa hoàn chỉnh"
+                : LABELS[action]}
             </Button>
           </DialogFooter>
         </form>

@@ -151,6 +151,7 @@ export default function OtpVerifyForm({
     try {
       const nextChallenge = await onResend();
       setCurrentChallenge(nextChallenge);
+      setAttempts(0);
       setDigits(Array(OTP_LENGTH).fill(""));
       setTtl(nextChallenge.expiresIn || OTP_TTL_SECONDS);
       setResendIn(nextChallenge.retryAfter || RESEND_SECONDS);

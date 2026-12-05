@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   ShieldCheck,
   Check,
 } from "@/components/layout/icons";
+import { logoutPatient } from "@/features/auth/services/authService";
 import { clearSession, useAuth } from "@/features/auth/useAuth";
+import { formatClinicDateKey } from "@/lib/date/clinicDate";
 import PatientBreadcrumb from "@/components/layout/PatientBreadcrumb";
 import { formatProfileDate, type IdentityForm } from "../data";
 import {
@@ -16,7 +19,13 @@ import {
   type PatientProfile,
   updatePatientProfile,
 } from "../services/patientProfileService";
-import { AllergySection, IdentitySection, SecuritySection } from "./ProfileSections";
+import {
+  AllergySection,
+  ContactsSection,
+  HistorySection,
+  IdentitySection,
+  SecuritySection,
+} from "./ProfileSections";
 import ProfileSidebar, { NAV } from "./ProfileSidebar";
 
 const EMPTY_FORM: IdentityForm = {
@@ -24,6 +33,8 @@ const EMPTY_FORM: IdentityForm = {
   dateOfBirth: "",
   gender: "",
   address: "",
+  emergencyContactName: "",
+  emergencyContactPhone: "",
 };
 
 function toIdentityForm(profile: PatientProfile): IdentityForm {
@@ -32,10 +43,13 @@ function toIdentityForm(profile: PatientProfile): IdentityForm {
     dateOfBirth: profile.dateOfBirth ?? "",
     gender: profile.gender ?? "",
     address: profile.address ?? "",
+    emergencyContactName: profile.emergencyContactName ?? "",
+    emergencyContactPhone: profile.emergencyContactPhone ?? "",
   };
 }
 
 export default function ProfilePage() {
+  const router = useRouter();
   const { user, ready } = useAuth();
 
   const [profile, setProfile] = useState<PatientProfile | null>(null);
@@ -97,8 +111,16 @@ export default function ProfilePage() {
       : "";
 
   const isDirty = JSON.stringify(form) !== JSON.stringify(saved);
+  const normalizedEmergencyPhone = form.emergencyContactPhone
+    .trim()
+    .replace(/[\s.-]/g, "");
+  const isEmergencyPhoneValid =
+    normalizedEmergencyPhone.length === 0 ||
+    /^(?:0|\+?84)[35789]\d{8}$/.test(normalizedEmergencyPhone);
   const isIdentityValid =
-    form.nationalId.length === 0 || /^\d{12}$/.test(form.nationalId);
+    (form.nationalId.length === 0 || /^\d{12}$/.test(form.nationalId)) &&
+    (!form.dateOfBirth || form.dateOfBirth <= formatClinicDateKey(new Date())) &&
+    isEmergencyPhoneValid;
 
   const onChange: <K extends keyof IdentityForm>(
     k: K,
@@ -112,9 +134,10 @@ export default function ProfilePage() {
     setActive(id);
   };
 
-  const logout = () => {
+  const logout = async () => {
+    await logoutPatient().catch(() => undefined);
     clearSession();
-    window.location.assign("/login");
+    router.replace("/login");
   };
 
   const flash = (isSuccess: boolean, text: string) => {
@@ -125,6 +148,13 @@ export default function ProfilePage() {
 
   const save = async () => {
     if (!isDirty || isSaving) return;
+    if (!isIdentityValid) {
+      flash(
+        false,
+        "Vui lòng kiểm tra lại CCCD (12 chữ số), ngày sinh hoặc số điện thoại liên hệ khẩn cấp.",
+      );
+      return;
+    }
     setIsSaving(true);
     try {
       const updatedProfile = await updatePatientProfile(form);
@@ -159,7 +189,7 @@ export default function ProfilePage() {
             Bạn cần đăng nhập để xem hồ sơ cá nhân.
           </p>
           <Link
-            href="/login"
+            href="/login?next=%2Fho-so-ca-nhan"
             className="mt-6 inline-flex rounded-full bg-[#0A5A84] px-7 py-3 text-xs font-bold text-white transition hover:bg-[#08486B]"
           >
             Đăng nhập
@@ -285,7 +315,26 @@ export default function ProfilePage() {
                 onCreated={() => setReloadKey((key) => key + 1)}
               />
             )}
-            {active === "security" && <SecuritySection />}
+            {active === "history" && <HistorySection records={records} />}
+            {active === "contacts" && (
+              <ContactsSection
+                profile={profile}
+                form={form}
+                isEditing={isEditing}
+                isDirty={isDirty}
+                isPhoneValid={isEmergencyPhoneValid}
+                isSaving={isSaving}
+                onEdit={() => setIsEditing(true)}
+                onSave={save}
+                onCancel={() => {
+                  setForm(saved);
+                  setIsEditing(false);
+                  setMsg(null);
+                }}
+                onChange={onChange}
+              />
+            )}
+            {active === "security" && <SecuritySection profile={profile} />}
 
           </div>
         </div>

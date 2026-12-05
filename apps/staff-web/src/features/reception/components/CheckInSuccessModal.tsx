@@ -110,7 +110,7 @@ export function CheckInSuccessModal({
           <DialogTitle>Check-in thành công</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 px-6 py-4">
-          <div className="flex items-start gap-3 rounded-app-xl border border-emerald-200 bg-success-bg p-4">
+          <div className="flex items-start gap-3 rounded-app-xl border border-success/30 bg-success-bg p-4">
             <CheckCircle2 className="size-5 shrink-0 text-success" />
             <div className="text-body font-bold text-success">
               Bệnh nhân đã được xếp vào hàng chờ
@@ -141,7 +141,7 @@ export function CheckInSuccessModal({
               <span className="text-muted">Bác sĩ / Phòng khám</span>
               <div className="text-right">
                 <div className="text-body font-bold text-foreground">
-                  {appointment.doctorDegree} {appointment.doctorName}
+                  {appointment.doctorTitle} {appointment.doctorName}
                 </div>
                 <div className="text-caption text-muted">
                   {appointment.room} • {appointment.specialtyName}

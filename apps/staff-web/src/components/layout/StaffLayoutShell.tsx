@@ -1,5 +1,8 @@
 "use client";
 
+import { watchSessionIdle } from "@/features/auth/sessionActivity";
+import { useAppDispatch } from "@/lib/redux/hooks";
+import { baseApi } from "@/lib/redux/baseApi";
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Loading } from "@/components/shared/Loading";
@@ -20,6 +23,7 @@ interface StaffLayoutShellProps {
 export function StaffLayoutShell({ children }: StaffLayoutShellProps) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const pathname = usePathname();
+  const dispatch = useAppDispatch();
   const router = useRouter();
   const {
     data: currentUser,
@@ -28,6 +32,27 @@ export function StaffLayoutShell({ children }: StaffLayoutShellProps) {
     error,
     refetch,
   } = useGetAuthUserQuery(undefined, { refetchOnMountOrArgChange: true });
+
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    return watchSessionIdle(() => {
+      dispatch(baseApi.util.resetApiState());
+      window.location.replace(
+        `/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`,
+      );
+    });
+  }, [currentUser, dispatch]);
+
+  useEffect(() => {
+    const onExpired = () => {
+      dispatch(baseApi.util.resetApiState());
+      window.location.replace(
+        `/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`,
+      );
+    };
+    window.addEventListener("mc-session-expired", onExpired);
+    return () => window.removeEventListener("mc-session-expired", onExpired);
+  }, [dispatch]);
 
   const isUnauthorized =
     !isLoading &&

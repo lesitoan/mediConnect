@@ -154,9 +154,9 @@ export default function RegisterForm() {
 
   const errors = {
     fullName: fullName.trim().length < 2 ? "Vui lòng nhập họ và tên." : "",
-    phone: /^0\d{9}$/.test(phone)
+    phone: /^0[35789]\d{8}$/.test(phone)
       ? ""
-      : "Số điện thoại gồm 10 chữ số, bắt đầu bằng 0.",
+      : "Số điện thoại di động Việt Nam gồm 10 chữ số (03, 05, 07, 08, 09).",
     password: /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^a-zA-Z0-9]).{8,}$/.test(
       password,
     )

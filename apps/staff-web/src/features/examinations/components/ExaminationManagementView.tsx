@@ -31,18 +31,26 @@ export function ExaminationManagementView() {
     EXAMINATION_FILTERS,
     "replace",
   );
-  const { items, open, update, transition, refetch } = useExaminations(Boolean(filters.visit));
+  const { items, open, update, transition, refetch } = useExaminations(
+    Boolean(filters.visit),
+    filters.date || undefined,
+  );
   const setSelectedId = async (id: string | null) => {
-    const item = items.find((value) => value.id === id);
+    const item = items.find(
+      (value) => value.id === id || value.appointmentCode === id,
+    );
     if (
       id &&
       item &&
       ["CALLED", "WAITING_RESULTS"].includes(item.status) &&
-      !(await open(id))
+      !(await open(item.id))
     ) return;
-    setFilter("visit", id ?? "");
+    setFilter("visit", item?.id ?? id ?? "");
   };
-  const selected = items.find((item) => item.id === filters.visit);
+  const selected = items.find(
+    (item) =>
+      item.id === filters.visit || item.appointmentCode === filters.visit,
+  );
   const listedItems = items.filter((item) => !item.isQueueOnly);
   const filtered = filterExaminations(listedItems, filters);
   const pageSize = [7, 10, 20].includes(filters.pageSize)
@@ -106,7 +114,7 @@ export function ExaminationManagementView() {
                     {current.patientName}
                   </p>
                   <p className="mt-1 text-caption text-muted">
-                    {current.id} · {current.queueNumber} · {current.room}
+                    {current.appointmentCode || current.id} · {current.queueNumber} · {current.room}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">
@@ -189,12 +197,12 @@ export function ExaminationManagementView() {
                 >
                   {[
                     { value: "ALL", label: "Tất cả trạng thái" },
-                    ...Object.entries(EXAMINATION_STATUS)
-                      .filter(([value]) => value !== "COMPLETED")
-                      .map(([value, status]) => ({
+                    ...Object.entries(EXAMINATION_STATUS).map(
+                      ([value, status]) => ({
                         value,
                         label: status.label,
-                      })),
+                      }),
+                    ),
                   ].map((status) => (
                     <option key={status.value} value={status.value}>
                       {status.label} (
@@ -246,7 +254,9 @@ export function ExaminationManagementView() {
                               </p>
                             </TableCell>
                             <TableCell>
-                              <p className="font-semibold">{item.id}</p>
+                              <p className="font-semibold">
+                                {item.appointmentCode || item.id}
+                              </p>
                               <p className="mt-1 text-caption text-muted">
                                 {item.queueNumber} · {item.room}
                               </p>
@@ -260,7 +270,10 @@ export function ExaminationManagementView() {
                             </TableCell>
                             <TableCell>
                               <p className="whitespace-nowrap text-caption text-muted">
-                                Hôm nay · {item.shift}
+                                {item.date
+                                  ? item.date.split("-").reverse().join("/")
+                                  : "Hôm nay"}{" "}
+                                · {item.shift}
                               </p>
                             </TableCell>
                             <TableCell className="text-right">

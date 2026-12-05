@@ -32,7 +32,11 @@ import {
   getMyConsultation,
   type ConsultationMedicalRecord,
 } from "@/features/medical-records/services/medicalRecordsService";
-import type { Appointment } from "../data";
+import {
+  APPOINTMENT_STATUS_BADGE,
+  IN_CLINIC_APPOINTMENT_KINDS,
+  type Appointment,
+} from "../data";
 import {
   ApiRequestError,
   cancelAppointment,
@@ -50,6 +54,11 @@ import {
   QrModal,
   RescheduleModal,
 } from "./AppointmentModals";
+import {
+  CHECK_IN_GRACE_MS,
+  CLINIC_TIME_ZONE,
+  getClinicDateParts,
+} from "@/lib/date/clinicDate";
 import { startOf } from "./dateUtils";
 
 type Tab = "upcoming" | "history";
@@ -58,32 +67,23 @@ type Range = "all" | "30" | "90" | "180";
 const selectCls =
   "rounded-full border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 outline-none transition focus:border-[#2B6CB0] focus:ring-2 focus:ring-[#2B6CB0]/20";
 
-const historyStatus = {
-  completed: {
-    label: "Đã hoàn thành",
-    className: "bg-emerald-50 text-emerald-700",
-  },
-  cancelled: { label: "Đã hủy", className: "bg-rose-50 text-rose-600" },
-  upcoming: { label: "Sắp tới", className: "bg-blue-50 text-[#2B6CB0]" },
-  waitingPayment: {
-    label: "Chờ thanh toán",
-    className: "bg-amber-50 text-amber-700",
-  },
-  skipped: { label: "Đã bỏ qua", className: "bg-slate-100 text-slate-600" },
-} as const;
+const ACTIVE_POLL_INTERVAL_MS = 15_000;
+const CLOCK_TICK_INTERVAL_MS = 30_000;
 
 function appointmentDate(appointment: Appointment) {
   return appointment.startsAt ? new Date(appointment.startsAt) : null;
 }
 
 function monthKey(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+  const { year, month } = getClinicDateParts(date);
+  return `${year}-${String(month).padStart(2, "0")}`;
 }
 
 function monthLabel(date: Date) {
   return new Intl.DateTimeFormat("vi-VN", {
     month: "long",
     year: "numeric",
+    timeZone: CLINIC_TIME_ZONE,
   }).format(date);
 }
 
@@ -94,15 +94,42 @@ function compactDate(date: Date | null) {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
+    timeZone: CLINIC_TIME_ZONE,
   }).format(date);
 }
 
+function resolveDisplayAppointment(
+  appointment: Appointment,
+  now: Date,
+): Appointment {
+  if (appointment.kind !== "CONFIRMED" && appointment.kind !== "FOLLOWUP") {
+    return appointment;
+  }
+  const startMs = startOf(appointment, now).getTime();
+  const nowMs = now.getTime();
+  if (nowMs > startMs + CHECK_IN_GRACE_MS) {
+    return {
+      ...appointment,
+      kind: "NO_SHOW",
+      isLateCheckInWindow: false,
+    };
+  }
+  return {
+    ...appointment,
+    isLateCheckInWindow: nowMs > startMs,
+  };
+}
+
 function isUpcomingAppointment(appointment: Appointment, now: Date): boolean {
+  if (IN_CLINIC_APPOINTMENT_KINDS.has(appointment.kind)) {
+    return true;
+  }
+  if (appointment.kind === "PENDING_RESOLUTION") {
+    return true;
+  }
   return (
-    (appointment.kind === "confirmed" ||
-      appointment.kind === "followup" ||
-      appointment.kind === "pending") &&
-    startOf(appointment, now).getTime() >= now.getTime()
+    (appointment.kind === "CONFIRMED" || appointment.kind === "FOLLOWUP") &&
+    now.getTime() <= startOf(appointment, now).getTime() + CHECK_IN_GRACE_MS
   );
 }
 
@@ -135,22 +162,26 @@ export default function AppointmentHistoryPage() {
   useEffect(() => {
     if (!ready || !user) return;
     let isCurrent = true;
-    Promise.all([getMyAppointments(), getMyScheduleProposals()])
-      .then(([appointments, proposals]) => {
+    Promise.allSettled([getMyAppointments(), getMyScheduleProposals()])
+      .then(([appointmentsResult, proposalsResult]) => {
         if (!isCurrent) return;
-        setItems(appointments);
-        setScheduleProposals(proposals);
-      })
-      .catch((error: unknown) => {
-        if (!isCurrent) return;
-        if (error instanceof ApiRequestError && error.status === 401) {
-          setLoadError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
-        } else {
-          setLoadError(
-            error instanceof Error
-              ? error.message
-              : "Không thể tải lịch hẹn. Vui lòng thử lại.",
-          );
+        if (appointmentsResult.status === "rejected") {
+          const error: unknown = appointmentsResult.reason;
+          if (error instanceof ApiRequestError && error.status === 401) {
+            setLoadError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+          } else {
+            setLoadError(
+              error instanceof Error
+                ? error.message
+                : "Không thể tải lịch hẹn. Vui lòng thử lại.",
+            );
+          }
+          return;
+        }
+        setItems(appointmentsResult.value);
+        setLoadError(null);
+        if (proposalsResult.status === "fulfilled") {
+          setScheduleProposals(proposalsResult.value);
         }
       })
       .finally(() => {
@@ -160,6 +191,72 @@ export default function AppointmentHistoryPage() {
       isCurrent = false;
     };
   }, [ready, user, reloadKey]);
+
+  const displayItems = useMemo(
+    () => (now ? items.map((item) => resolveDisplayAppointment(item, now)) : items),
+    [items, now],
+  );
+
+  const hasActiveLiveVisit = useMemo(
+    () =>
+      displayItems.some((item) => {
+        if (
+          IN_CLINIC_APPOINTMENT_KINDS.has(item.kind) ||
+          item.kind === "WAITING_PAYMENT"
+        ) {
+          return true;
+        }
+        if (
+          now &&
+          (item.kind === "CONFIRMED" || item.kind === "FOLLOWUP")
+        ) {
+          const deltaMs = startOf(item, now).getTime() - now.getTime();
+          return deltaMs <= 30 * 60_000 && deltaMs >= -CHECK_IN_GRACE_MS;
+        }
+        return false;
+      }),
+    [displayItems, now],
+  );
+
+  const hasScheduledAppointment = useMemo(
+    () =>
+      displayItems.some(
+        (item) => item.kind === "CONFIRMED" || item.kind === "FOLLOWUP",
+      ),
+    [displayItems],
+  );
+
+  useEffect(() => {
+    if (!ready || !user || !hasScheduledAppointment || hasActiveLiveVisit) {
+      return;
+    }
+    const interval = setInterval(() => {
+      if (!document.hidden) {
+        setNow(new Date());
+      }
+    }, CLOCK_TICK_INTERVAL_MS);
+    return () => clearInterval(interval);
+  }, [ready, user, hasScheduledAppointment, hasActiveLiveVisit]);
+
+  useEffect(() => {
+    if (!ready || !user || !hasActiveLiveVisit) return;
+    let isCurrent = true;
+    const interval = setInterval(() => {
+      if (document.hidden) return;
+      void getMyAppointments()
+        .then((appointments) => {
+          if (isCurrent) {
+            setItems(appointments);
+            setNow(new Date());
+          }
+        })
+        .catch(() => undefined);
+    }, ACTIVE_POLL_INTERVAL_MS);
+    return () => {
+      isCurrent = false;
+      clearInterval(interval);
+    };
+  }, [ready, user, hasActiveLiveVisit]);
 
   const reloadAppointments = () => {
     setIsLoading(true);
@@ -262,27 +359,28 @@ export default function AppointmentHistoryPage() {
   };
 
   const find = (code: string | null) =>
-    items.find((i) => i.code === code) ?? null;
+    displayItems.find((i) => i.code === code) ?? null;
   const detail = find(detailCode);
   const qr = find(qrCode);
   const reschedule = find(rescheduleCode);
   const cancel = find(cancelCode);
 
   const specialties = useMemo(
-    () => Array.from(new Set(items.map((item) => item.doctor.specialty))),
-    [items],
+    () => Array.from(new Set(displayItems.map((item) => item.doctor.specialty))),
+    [displayItems],
   );
 
   const upcomingCount = now
-    ? items.filter((appointment) => isUpcomingAppointment(appointment, now))
-        .length
+    ? displayItems.filter((appointment) =>
+        isUpcomingAppointment(appointment, now),
+      ).length
     : 0;
-  const historyCount = items.length - upcomingCount;
+  const historyCount = displayItems.length - upcomingCount;
 
   const list = useMemo(() => {
     if (!now || tab !== "upcoming") return [];
     const q = query.trim().toLowerCase();
-    return items
+    return displayItems
       .filter((appointment) => isUpcomingAppointment(appointment, now))
       .filter((i) => specialty === "all" || i.doctor.specialty === specialty)
       .filter(
@@ -296,12 +394,12 @@ export default function AppointmentHistoryPage() {
         (i) => range === "all" || Math.abs(i.daysFromNow) <= Number(range),
       )
       .sort((a, b) => startOf(a, now).getTime() - startOf(b, now).getTime());
-  }, [items, now, tab, query, range, specialty]);
+  }, [displayItems, now, tab, query, range, specialty]);
 
   const history = useMemo<Appointment[]>(() => {
     if (tab !== "history") return [];
     const q = query.trim().toLowerCase();
-    return items
+    return displayItems
       .filter(
         (a) =>
           now !== null &&
@@ -317,7 +415,7 @@ export default function AppointmentHistoryPage() {
           range === "all" || Math.abs(appointment.daysFromNow) <= Number(range),
       )
       .sort((a, b) => startOf(b, now!).getTime() - startOf(a, now!).getTime());
-  }, [tab, items, query, range, specialty, now]);
+  }, [tab, displayItems, query, range, specialty, now]);
 
   const confirmCancel = async () => {
     if (!cancel?.id) return;
@@ -359,7 +457,14 @@ export default function AppointmentHistoryPage() {
     }
   };
 
-  const noResult =
+  const hasActiveFilter =
+    query.trim().length > 0 || range !== "all" || specialty !== "all";
+  const resetFilters = () => {
+    setQuery("");
+    setRange("all");
+    setSpecialty("all");
+  };
+  const isEmptyResult =
     tab === "upcoming" ? list.length === 0 : history.length === 0;
   const historyGroups = useMemo(() => {
     const groups = new Map<string, Appointment[]>();
@@ -392,38 +497,38 @@ export default function AppointmentHistoryPage() {
     );
   }, [calendarMonth]);
 
-  const calendarAppointmentDays = useMemo(
-    () =>
-      new Set(
-        items
-          .map(appointmentDate)
-          .filter((date): date is Date => date !== null)
-          .filter(
-            (date) =>
-              date.getFullYear() === calendarMonth.getFullYear() &&
-              date.getMonth() === calendarMonth.getMonth(),
-          )
-          .map((date) => date.getDate()),
-      ),
-    [calendarMonth, items],
-  );
+  const calendarAppointmentDays = useMemo(() => {
+    const calendarParts = getClinicDateParts(calendarMonth);
+    return new Set(
+      displayItems
+        .map(appointmentDate)
+        .filter((date): date is Date => date !== null)
+        .map((date) => getClinicDateParts(date))
+        .filter(
+          (parts) =>
+            parts.year === calendarParts.year &&
+            parts.month === calendarParts.month,
+        )
+        .map((parts) => parts.day),
+    );
+  }, [calendarMonth, displayItems]);
 
   const historyStats = [
     {
       label: "Tổng lịch hẹn",
-      count: items.length,
+      count: displayItems.length,
       color: "bg-[#F0F6FD]",
       icon: Calendar,
     },
     {
       label: "Đã hoàn thành",
-      count: items.filter((item) => item.kind === "completed").length,
+      count: displayItems.filter((item) => item.kind === "COMPLETED").length,
       color: "bg-emerald-50",
       icon: Check,
     },
     {
       label: "Đã hủy",
-      count: items.filter((item) => item.kind === "cancelled").length,
+      count: displayItems.filter((item) => item.kind === "CANCELLED").length,
       color: "bg-rose-50",
       icon: X,
     },
@@ -448,7 +553,7 @@ export default function AppointmentHistoryPage() {
             Bạn cần đăng nhập để xem lịch sử khám bệnh và quản lý lịch hẹn.
           </p>
           <Link
-            href="/login"
+            href="/login?next=%2Flich-su-lich-hen"
             className="mt-6 inline-flex rounded-full bg-[#0A5A84] px-7 py-3 text-xs font-bold text-white transition hover:bg-[#08486B]"
           >
             Đăng nhập
@@ -497,9 +602,10 @@ export default function AppointmentHistoryPage() {
               {tab === "upcoming" ? "Lịch khám sắp tới" : "Lịch sử lịch hẹn"}
             </h1>
             <p className="mt-2 max-w-3xl text-xs leading-relaxed text-slate-500">
-              <b className="text-[#0A5A84]">Chính sách đặt khám thông minh:</b>{" "}
-              Đổi lịch miễn phí trước 2 tiếng. Hoàn 100% tạm ứng viện phí trong
-              24h nếu gửi yêu cầu hủy trước 24 giờ.
+              <b className="text-[#0A5A84]">Chính sách lịch hẹn:</b>{" "}
+              Đổi hoặc hủy lịch trước tối thiểu 2 giờ. Vui lòng check-in đúng
+              giờ hẹn (trễ nhất 15 phút); quá thời hạn này lịch hẹn sẽ tự động
+              bị bỏ qua và không thể check-in lại.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
@@ -548,10 +654,10 @@ export default function AppointmentHistoryPage() {
               const originalSlot = proposal.careSession.appointmentSlot;
               const dateTime = startsAt
                 ? new Intl.DateTimeFormat("vi-VN", {
-                    dateStyle: "full",
-                    timeStyle: "short",
-                    timeZone: "Asia/Ho_Chi_Minh",
-                  }).format(new Date(startsAt))
+                  dateStyle: "full",
+                  timeStyle: "short",
+                  timeZone: "Asia/Ho_Chi_Minh",
+                }).format(new Date(startsAt))
                 : null;
               return (
                 <article
@@ -646,20 +752,18 @@ export default function AppointmentHistoryPage() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setTab(key)}
-                  className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition ${
-                    active
+                  className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition ${active
                       ? "bg-[#0A5A84] text-white shadow"
                       : "text-slate-600 hover:text-[#0A5A84]"
-                  }`}
+                    }`}
                 >
                   <Ico className="h-4 w-4" />
                   {label}
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] ${
-                      active
+                    className={`rounded-full px-2 py-0.5 text-[10px] ${active
                         ? "bg-white text-[#0A5A84]"
                         : "bg-white/80 text-slate-600"
-                    }`}
+                      }`}
                   >
                     {count}
                   </span>
@@ -667,48 +771,8 @@ export default function AppointmentHistoryPage() {
               );
             })}
           </div>
-
-          <div
-            className="hidden"
-          >
-            <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 focus-within:border-[#2B6CB0] focus-within:ring-2 focus-within:ring-[#2B6CB0]/20">
-              <Search className="h-4 w-4 text-slate-400" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Tìm BS, chuyên khoa, mã phiếu..."
-                aria-label="Tìm kiếm lịch hẹn"
-                className="w-48 bg-transparent text-xs text-slate-800 outline-none placeholder:text-slate-400"
-              />
-            </div>
-            <select
-              aria-label="Lọc theo thời gian"
-              value={range}
-              onChange={(e) => setRange(e.target.value as Range)}
-              className={selectCls}
-            >
-              <option value="all">Thời gian: Tất cả</option>
-              <option value="30">30 ngày</option>
-              <option value="90">3 tháng</option>
-              <option value="180">6 tháng</option>
-            </select>
-            <select
-              aria-label="Lọc theo chuyên khoa"
-              value={specialty}
-              onChange={(e) => setSpecialty(e.target.value)}
-              className={selectCls}
-            >
-              <option value="all">Khoa: Tất cả chuyên khoa</option>
-              {specialties.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </div>
         </div>
 
-        {/* Danh sách */}
         <div className="mt-4 space-y-5">
           {!now || isLoading ? (
             <div className="h-64 animate-pulse rounded-2xl bg-white/70" />
@@ -734,26 +798,6 @@ export default function AppointmentHistoryPage() {
                   </Link>
                 )}
               </div>
-            </div>
-          ) : noResult ? (
-            <div className="rounded-2xl bg-white px-6 py-16 text-center shadow-[0_6px_24px_rgba(10,90,132,0.08)]">
-              <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-blue-50 text-[#2B6CB0]">
-                <Calendar className="h-6 w-6" />
-              </span>
-              <p className="mt-4 text-sm font-bold text-slate-800">
-                {tab === "upcoming"
-                  ? "Bạn chưa có lịch khám sắp tới"
-                  : "Không có lịch hẹn phù hợp"}
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Thử thay đổi bộ lọc hoặc đặt một lịch khám mới.
-              </p>
-              <Link
-                href="/dat-lich"
-                className="mt-5 inline-flex rounded-full bg-[#0A5A84] px-6 py-2.5 text-xs font-bold text-white transition hover:bg-[#08486B]"
-              >
-                Đặt lịch khám mới
-              </Link>
             </div>
           ) : (
             <div className="grid items-stretch gap-4 lg:h-[600px] lg:grid-cols-[minmax(0,2.3fr)_minmax(250px,0.7fr)]">
@@ -793,120 +837,172 @@ export default function AppointmentHistoryPage() {
                       </option>
                     ))}
                   </select>
+                  {hasActiveFilter && (
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="rounded-full border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-100"
+                    >
+                      Xóa bộ lọc
+                    </button>
+                  )}
                 </div>
 
-                {tab === "upcoming" ? (
+                {isEmptyResult ? (
+                  <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-[#DCECF8] bg-white px-6 py-12 text-center shadow-[0_6px_20px_rgba(28,79,132,0.05)]">
+                    <p className="text-sm font-bold text-slate-800">
+                      {hasActiveFilter
+                        ? "Không tìm thấy lịch hẹn phù hợp với bộ lọc"
+                        : tab === "upcoming"
+                          ? "Bạn chưa có lịch khám sắp tới"
+                          : "Bạn chưa có lịch sử lịch hẹn"}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {hasActiveFilter
+                        ? "Thử xóa bộ lọc hoặc thay đổi từ khóa tìm kiếm."
+                        : "Đặt một lịch khám mới để bắt đầu theo dõi tại MediConnect."}
+                    </p>
+                    <div className="mt-5 flex flex-wrap justify-center gap-3">
+                      {hasActiveFilter && (
+                        <button
+                          type="button"
+                          onClick={resetFilters}
+                          className="rounded-full border border-slate-200 bg-white px-6 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+                        >
+                          Xóa bộ lọc
+                        </button>
+                      )}
+                      <Link
+                        href="/dat-lich"
+                        className="inline-flex rounded-full bg-[#0A5A84] px-6 py-2.5 text-xs font-bold text-white transition hover:bg-[#08486B]"
+                      >
+                        Đặt lịch khám mới
+                      </Link>
+                    </div>
+                  </div>
+                ) : tab === "upcoming" ? (
                   <div className="flex-1 space-y-3 overflow-y-auto rounded-2xl border border-[#DCECF8] bg-white p-3 shadow-[0_6px_20px_rgba(28,79,132,0.05)]">
                     {list.map((appointment) => card(appointment))}
                   </div>
                 ) : (
                   <div className="flex-1 overflow-x-hidden overflow-y-auto rounded-2xl border border-[#DCECF8] bg-white shadow-[0_6px_20px_rgba(28,79,132,0.05)]">
-                  {historyGroups.map(([groupKey, appointments]) => {
-                    const groupDate = appointmentDate(appointments[0]);
-                    return (
-                      <section
-                        key={groupKey}
-                        className="overflow-hidden border-b border-[#DCECF8] last:border-b-0"
-                      >
-                        <div className="flex items-center justify-between bg-[#EAF4FE] px-4 py-3">
-                          <h2 className="flex items-center gap-2 text-sm font-extrabold capitalize text-[#16345E]">
-                            <Calendar className="h-4 w-4 text-[#0879AA]" />
-                            {groupDate
-                              ? monthLabel(groupDate)
-                              : "Lịch hẹn khác"}
-                          </h2>
-                          <span className="text-xs font-bold text-[#16345E]">
-                            {appointments.length} lịch hẹn
-                          </span>
-                        </div>
-                        <div className="divide-y divide-[#EAF1F7]">
-                          {appointments.map((appointment) => {
-                            const date = appointmentDate(appointment);
-                            const status =
-                              appointment.kind === "completed"
-                                ? historyStatus.completed
-                                : appointment.kind === "waiting-payment"
-                                  ? historyStatus.waitingPayment
-                                  : appointment.kind === "cancelled"
-                                    ? historyStatus.cancelled
-                                    : appointment.kind === "skipped"
-                                      ? historyStatus.skipped
-                                      : historyStatus.upcoming;
-                            return (
-                              <article
-                                key={appointment.code}
-                                className="grid gap-3 px-4 py-3 transition hover:bg-[#F8FCFF] md:grid-cols-[minmax(220px,1.35fr)_minmax(190px,1fr)_minmax(210px,1.1fr)_minmax(230px,auto)] md:items-center"
-                              >
-                                <div className="flex min-w-0 items-center gap-3">
-                                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EAF5FD] text-[#0879AA]">
-                                    <Stethoscope className="h-4 w-4" />
-                                  </span>
-                                  <div className="min-w-0">
-                                    <p className="truncate text-xs font-extrabold text-[#16345E]">
-                                      {appointment.doctor.specialty}
-                                    </p>
-                                    <p className="truncate text-[11px] text-slate-500">
-                                      {appointment.doctor.name}
-                                    </p>
+                    {historyGroups.map(([groupKey, appointments]) => {
+                      const groupDate = appointmentDate(appointments[0]);
+                      return (
+                        <section
+                          key={groupKey}
+                          className="overflow-hidden border-b border-[#DCECF8] last:border-b-0"
+                        >
+                          <div className="flex items-center justify-between bg-[#EAF4FE] px-4 py-3">
+                            <h2 className="flex items-center gap-2 text-sm font-extrabold capitalize text-[#16345E]">
+                              <Calendar className="h-4 w-4 text-[#0879AA]" />
+                              {groupDate
+                                ? monthLabel(groupDate)
+                                : "Lịch hẹn khác"}
+                            </h2>
+                            <span className="text-xs font-bold text-[#16345E]">
+                              {appointments.length} lịch hẹn
+                            </span>
+                          </div>
+                          <div className="divide-y divide-[#EAF1F7]">
+                            {appointments.map((appointment) => {
+                              const date = appointmentDate(appointment);
+                              const status =
+                                APPOINTMENT_STATUS_BADGE[appointment.kind];
+                              return (
+                                <article
+                                  key={appointment.code}
+                                  className="grid gap-3 px-4 py-3 transition hover:bg-[#F8FCFF] md:grid-cols-[minmax(200px,1.2fr)_minmax(170px,0.9fr)_minmax(180px,1fr)_minmax(280px,auto)] md:items-center"
+                                >
+                                  <div className="flex min-w-0 items-center gap-3">
+                                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EAF5FD] text-[#0879AA]">
+                                      <Stethoscope className="h-4 w-4" />
+                                    </span>
+                                    <div className="min-w-0">
+                                      <p className="truncate text-xs font-extrabold text-[#16345E]">
+                                        {appointment.doctor.specialty}
+                                      </p>
+                                      <p className="truncate text-[11px] text-slate-500">
+                                        {appointment.doctor.name}
+                                      </p>
+                                    </div>
                                   </div>
-                                </div>
-                                <div className="flex min-w-0 items-center gap-2 text-[11px] text-slate-600">
-                                  <Calendar className="h-4 w-4 shrink-0 text-[#0879AA]" />
-                                  <span className="whitespace-nowrap">
-                                    {compactDate(date)}
-                                  </span>
-                                </div>
-                                <div className="flex min-w-0 items-center gap-2 text-[11px] text-slate-600">
-                                  <Clock className="h-4 w-4 shrink-0 text-[#0879AA]" />
-                                  <span className="whitespace-nowrap">
-                                    {appointment.time} · {appointment.room}
-                                  </span>
-                                </div>
-                                <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-                                  <span
-                                    className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${status.className}`}
-                                  >
-                                    {status.label}
-                                  </span>
-                                  <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
-                                    {appointment.kind === "completed" &&
-                                      appointment.consultationId && (
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setReviewVisit(null);
-                                            setReviewDetails(null);
-                                            setIsReviewEditing(false);
-                                            setIsReviewLoading(true);
-                                            setReviewError(null);
-                                            setReviewCode(appointment.code);
-                                          }}
-                                          className="text-[11px] font-bold text-[#0A5A84] hover:underline"
-                                        >
-                                          {appointment.hasReview
-                                            ? "Đã đánh giá"
-                                            : "Đánh giá"}
-                                        </button>
-                                      )}
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setDetailCode(appointment.code)
-                                      }
-                                      className="text-[11px] font-bold text-[#0879AA] hover:underline"
+                                  <div className="flex min-w-0 items-center gap-2 text-[11px] text-slate-600">
+                                    <Calendar className="h-4 w-4 shrink-0 text-[#0879AA]" />
+                                    <span className="whitespace-nowrap">
+                                      {compactDate(date)}
+                                    </span>
+                                  </div>
+                                  <div className="flex min-w-0 items-center gap-2 text-[11px] text-slate-600">
+                                    <Clock className="h-4 w-4 shrink-0 text-[#0879AA]" />
+                                    <span className="whitespace-nowrap">
+                                      {appointment.time} · {appointment.room}
+                                    </span>
+                                  </div>
+                                  <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                                    <span
+                                      className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${status.className}`}
                                     >
-                                      Xem chi tiết{" "}
-                                      <ChevronRight className="inline h-3.5 w-3.5" />
-                                    </button>
+                                      {status.label}
+                                    </span>
+                                    <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+                                      {appointment.kind === "COMPLETED" &&
+                                        appointment.consultationId && (() => {
+                                          const consultationId =
+                                            appointment.consultationId;
+                                          return (
+                                            <>
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setMedicalRecordId(
+                                                    consultationId,
+                                                  )
+                                                }
+                                                className="text-[11px] font-bold text-[#0A5A84] hover:underline"
+                                              >
+                                                Hồ sơ bệnh án
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setReviewVisit(null);
+                                                  setReviewDetails(null);
+                                                  setIsReviewEditing(false);
+                                                  setIsReviewLoading(true);
+                                                  setReviewError(null);
+                                                  setReviewCode(
+                                                    appointment.code,
+                                                  );
+                                                }}
+                                                className="text-[11px] font-bold text-[#0A5A84] hover:underline"
+                                              >
+                                                {appointment.hasReview
+                                                  ? "Đã đánh giá"
+                                                  : "Đánh giá"}
+                                              </button>
+                                            </>
+                                          );
+                                        })()}
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setDetailCode(appointment.code)
+                                        }
+                                        className="text-[11px] font-bold text-[#0879AA] hover:underline"
+                                      >
+                                        Xem chi tiết{" "}
+                                        <ChevronRight className="inline h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
                                   </div>
-                                </div>
-                              </article>
-                            );
-                          })}
-                        </div>
-                      </section>
-                    );
-                  })}
+                                </article>
+                              );
+                            })}
+                          </div>
+                        </section>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1026,6 +1122,9 @@ export default function AppointmentHistoryPage() {
           appt={detail}
           now={now}
           onClose={() => setDetailCode(null)}
+          onOpenMedicalRecord={(consultationId) =>
+            setMedicalRecordId(consultationId)
+          }
         />
       )}
       {now && qr && (
@@ -1098,12 +1197,17 @@ export default function AppointmentHistoryPage() {
                     <ReviewForm
                       visit={reviewVisit}
                       review={reviewDetails ?? undefined}
+                      onCancel={() => setIsReviewEditing(false)}
                       onSubmitted={async () => {
                         if (!reviewVisit.consultationId) return;
-                        const details = await getReview(
-                          reviewVisit.consultationId,
-                        );
-                        setReviewDetails(details);
+                        try {
+                          const details = await getReview(
+                            reviewVisit.consultationId,
+                          );
+                          setReviewDetails(details);
+                        } catch {
+                          // Reload appointments even if detail fetch fails transiently
+                        }
                         setIsReviewEditing(false);
                         reloadAppointments();
                         flash("Đã cập nhật đánh giá phiên khám thành công.");
@@ -1169,6 +1273,7 @@ export default function AppointmentHistoryPage() {
                 ) : (
                   <ReviewForm
                     visit={reviewVisit}
+                    onCancel={() => setReviewCode(null)}
                     onSubmitted={() => {
                       setReviewCode(null);
                       reloadAppointments();

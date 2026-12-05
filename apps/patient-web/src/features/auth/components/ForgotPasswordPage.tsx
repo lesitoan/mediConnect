@@ -162,7 +162,7 @@ export default function ForgotPasswordPage() {
   const [error, setError] = useState("");
   const isContactValid = useMemo(() => {
     const value = identifier.trim();
-    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) || /^(0\d{9}|\+84\d{9})$/.test(value.replace(/[ -]/g, ""));
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) || /^(?:0|\+84)[35789]\d{8}$/.test(value.replace(/[ .-]/g, ""));
   }, [identifier]);
 
   const requestOtp = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -184,7 +184,7 @@ export default function ForgotPasswordPage() {
     <section className="min-h-[calc(100vh-8rem)] bg-gradient-to-b from-[#EAF2FC] to-[#F3F7FE] px-4 py-8 md:py-12">
       <div className="mx-auto flex min-h-[620px] max-w-6xl overflow-hidden rounded-3xl bg-white shadow-[0_10px_40px_rgba(23,74,143,0.14)]">
         <RecoveryPanel step={step} />
-        <main className="flex flex-1 flex-col justify-center p-6 md:p-10">
+        <div className="flex flex-1 flex-col justify-center p-6 md:p-10">
           {step === "request" && (
             <>
               <span className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wide text-[#174A8F]"><span className="h-2 w-2 rounded-full bg-[#2B6CB0]" /> Cổng bệnh nhân trực tuyến</span>
@@ -206,12 +206,22 @@ export default function ForgotPasswordPage() {
               <h2 className="mt-3 text-3xl font-extrabold text-[#174A8F] md:text-4xl">Đặt lại mật khẩu</h2>
               <p className="mt-2 text-sm text-slate-500">Tạo mật khẩu mới để khôi phục tài khoản của bạn một cách an toàn.</p>
               <ResetPasswordForm resetToken={resetToken} onSuccess={() => setStep("done")} />
-              <button type="button" onClick={() => setStep("otp")} className="mt-5 inline-flex items-center gap-1.5 text-xs font-bold text-[#174A8F] hover:underline"><ArrowLeft className="h-3.5 w-3.5" /> Quay lại xác thực OTP</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setResetToken(null);
+                  setChallenge(null);
+                  setStep("request");
+                }}
+                className="mt-5 inline-flex items-center gap-1.5 text-xs font-bold text-[#174A8F] hover:underline"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" /> Nhập lại email / số điện thoại
+              </button>
             </>
           )}
           {step === "done" && <div className="py-12 text-center"><span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-600"><Check className="h-8 w-8" /></span><h2 className="mt-5 text-2xl font-extrabold text-slate-900">Đặt lại mật khẩu thành công</h2><p className="mt-3 text-sm text-slate-600">Bạn có thể đăng nhập bằng mật khẩu mới ngay bây giờ.</p><Link href="/login" className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#174A8F] px-8 py-3 text-sm font-bold text-white">Đăng nhập ngay<ArrowRight className="h-4 w-4" /></Link></div>}
           {step !== "otp" && step !== "done" && <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5 text-[11px] text-slate-500"><Link href="/login" className="inline-flex items-center gap-1.5 font-bold text-[#174A8F] hover:underline"><ArrowLeft className="h-3.5 w-3.5" /> Quay lại đăng nhập</Link><span className="flex items-center gap-1.5"><Headset className="h-3.5 w-3.5 text-[#2B6CB0]" /> CSKH: <b className="text-[#174A8F]">1900 986 868</b></span><BadgeCheck className="h-4 w-4 text-[#2B6CB0]" /></div>}
-        </main>
+        </div>
       </div>
     </section>
   );

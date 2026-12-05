@@ -62,12 +62,15 @@ export function ReceptionTable({
         {appointments.map((appointment) => {
           const isLate = appointment.status === "LATE";
           const isCheckedIn = appointment.status === "CHECKED_IN";
+          const isNoShow = appointment.status === "NO_SHOW";
           return (
             <TableRow
               key={appointment.id}
               className={cn(
                 "border-b border-border/80 transition-colors",
-                isCheckedIn ? "bg-surface/50 opacity-90" : "hover:bg-item-hover",
+                isCheckedIn || isNoShow
+                  ? "bg-surface/50 opacity-90"
+                  : "hover:bg-item-hover",
               )}
             >
               <TableCell className="px-3.5 py-3 align-middle">
@@ -93,7 +96,7 @@ export function ReceptionTable({
               <TableCell className="px-3.5 py-3 align-middle">
                 <div className="flex flex-col">
                   <span className="max-w-[250px] truncate text-body font-semibold text-foreground">
-                    {appointment.doctorDegree} {appointment.doctorName}
+                    {appointment.doctorTitle} {appointment.doctorName}
                   </span>
                   <span className="mt-0.5 text-caption text-muted">
                     {appointment.room} • {appointment.specialtyName}
@@ -125,6 +128,15 @@ export function ReceptionTable({
                       : ""}
                   </Badge>
                 )}
+                {appointment.status === "NO_SHOW" && (
+                  <Badge
+                    variant="warning"
+                    shape="pill"
+                    className="bg-error-bg text-error"
+                  >
+                    Quá hạn check-in
+                  </Badge>
+                )}
               </TableCell>
               <TableCell className="px-3.5 py-3 align-middle">
                 <span className="text-body font-medium text-warning">
@@ -132,7 +144,11 @@ export function ReceptionTable({
                 </span>
               </TableCell>
               <TableCell className="px-3.5 py-3 text-right align-middle">
-                {!isCheckedIn ? (
+                {isNoShow ? (
+                  <span className="text-caption font-semibold text-muted">
+                    Đã bỏ qua
+                  </span>
+                ) : !isCheckedIn ? (
                   <Button
                     type="button"
                     variant={appointment.status === "WAITING_CHECKIN" ? "default" : "outline"}

@@ -1,3 +1,5 @@
+import { AuthPermission } from '../authentication/decorators/auth-permission.decorator';
+import { PermissionEnum } from '../authentication/constants/permissions.constant';
 import {
   Body,
   Controller,
@@ -31,13 +33,14 @@ import {
 import { DiagnosticResultsService } from './diagnostic-results.service';
 
 @ApiTags('Diagnostic results')
-@AuthRole(RoleEnum.ADMIN, RoleEnum.DOCTOR, RoleEnum.RECEPTIONIST)
+@AuthRole(RoleEnum.ADMIN, RoleEnum.DOCTOR)
 @Controller('diagnostic-results')
 export class DiagnosticResultsController {
   constructor(private readonly diagnosticResults: DiagnosticResultsService) {}
 
   @Get()
   @Header('Cache-Control', 'no-store')
+  @AuthPermission(PermissionEnum.DIAGNOSTIC_RESULTS_READ)
   async list(
     @Query('date') date: string | undefined,
     @CurrentUser() user: CurrentUserDto,
@@ -48,6 +51,7 @@ export class DiagnosticResultsController {
   }
 
   @Post(':careSessionId/orders/receive')
+  @AuthPermission(PermissionEnum.DIAGNOSTIC_RESULTS_WRITE)
   async receive(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -65,6 +69,7 @@ export class DiagnosticResultsController {
   }
 
   @Patch(':careSessionId/orders/draft')
+  @AuthPermission(PermissionEnum.DIAGNOSTIC_RESULTS_WRITE)
   async saveDraft(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -102,6 +107,7 @@ export class DiagnosticResultsController {
       },
     }),
   )
+  @AuthPermission(PermissionEnum.DIAGNOSTIC_RESULTS_WRITE)
   async uploadFiles(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -120,6 +126,7 @@ export class DiagnosticResultsController {
   }
 
   @Delete(':careSessionId/orders/files/:fileId')
+  @AuthPermission(PermissionEnum.DIAGNOSTIC_RESULTS_WRITE)
   async removeFile(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -134,6 +141,7 @@ export class DiagnosticResultsController {
 
   @Get(':careSessionId/orders/files/:fileId')
   @Header('Cache-Control', 'private, no-store')
+  @AuthPermission(PermissionEnum.DIAGNOSTIC_RESULTS_READ)
   async readFile(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -154,6 +162,7 @@ export class DiagnosticResultsController {
   }
 
   @Post(':careSessionId/orders/complete')
+  @AuthPermission(PermissionEnum.DIAGNOSTIC_RESULTS_WRITE)
   async complete(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,

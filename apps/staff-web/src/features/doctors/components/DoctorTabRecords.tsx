@@ -15,10 +15,15 @@ export function DoctorTabRecords({
   const [page, setPage] = useState(1);
   const result = useGetDoctorTabQuery(
     { id: doctorId, tab, page, limit: 10 },
-    { refetchOnMountOrArgChange: true },
+    {
+      refetchOnMountOrArgChange: true,
+      pollingInterval: tab === "REVIEWS" ? 60000 : 0,
+      skipPollingIfUnfocused: true,
+    },
   );
   const data = result.currentData;
-  if (result.isFetching) return <p role="status">Đang tải dữ liệu...</p>;
+  if (result.isLoading || (result.isFetching && !data))
+    return <p role="status">Đang tải dữ liệu...</p>;
   if (result.isError)
     return (
       <div role="alert">

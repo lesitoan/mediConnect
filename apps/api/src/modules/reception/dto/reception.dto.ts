@@ -1,5 +1,7 @@
 import { Transform, Type } from 'class-transformer';
+import { normalizePhone } from '../../../common/utils/normalize-phone';
 import {
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsInt,
@@ -21,6 +23,7 @@ export enum ReceptionAppointmentStatus {
   WAITING_CHECKIN = 'WAITING_CHECKIN',
   LATE = 'LATE',
   CHECKED_IN = 'CHECKED_IN',
+  NO_SHOW = 'NO_SHOW',
 }
 
 export class ReceptionAppointmentsQueryDto {
@@ -28,6 +31,16 @@ export class ReceptionAppointmentsQueryDto {
   @IsOptional()
   @IsDateString()
   date?: string;
+
+  @ApiPropertyOptional({ example: '2026-10-31' })
+  @IsOptional()
+  @IsDateString()
+  dateFrom?: string;
+
+  @ApiPropertyOptional({ example: '2026-11-06' })
+  @IsOptional()
+  @IsDateString()
+  dateTo?: string;
 
   @ApiPropertyOptional({ enum: ReceptionAppointmentStatus })
   @IsOptional()
@@ -139,11 +152,7 @@ export class WalkInDto {
   @IsString()
   @IsNotEmpty()
   @Matches(/^(0|\+84)(3|5|7|8|9)\d{8}$/)
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' && value.startsWith('+84')
-      ? `0${value.slice(3)}`
-      : value,
-  )
+  @Transform(({ value }: { value: unknown }) => normalizePhone(value))
   phone?: string;
 
   @ApiPropertyOptional({ enum: ['MALE', 'FEMALE', 'OTHER'] })
@@ -191,5 +200,6 @@ export class WalkInDto {
 
   @ApiPropertyOptional({ default: false })
   @IsOptional()
+  @IsBoolean()
   checkIn = false;
 }

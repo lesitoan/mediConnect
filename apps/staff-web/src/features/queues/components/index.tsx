@@ -1,5 +1,7 @@
 "use client";
 
+import { startVisiblePolling } from "@/lib/visiblePolling";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { Button } from "@/components/ui/button";
@@ -45,6 +47,7 @@ function getClinicDate(): string {
 }
 
 export function QueueManagementView() {
+  const boardRequestId = useRef(0);
   const { data: currentUser } = useGetAuthUserQuery();
   const isReceptionReadOnly = currentUser?.role === "RECEPTIONIST";
   const [date, setDate] = useState(getClinicDate);
@@ -65,14 +68,14 @@ export function QueueManagementView() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isError, setIsError] = useState(false);
-  const [serverTime, setServerTime] = useState(0);
+  const [serverTime, setServerTime] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
   const detailRequestId = useRef(0);
 
   const refreshBoard = useCallback(
     async (signal?: AbortSignal) => {
       if (!currentUser) return;
-      if (currentUser.role === "RECEPTIONIST" && filters.doctorId === "ALL")
-        return;
+      const currentRequestId = ++boardRequestId.current;
       const params = {
         date,
         ...(filters.search ? { search: filters.search } : {}),
@@ -83,11 +86,14 @@ export function QueueManagementView() {
       };
       try {
         const nextBoard = await getQueueBoard(params, signal);
+        if (signal?.aborted || currentRequestId !== boardRequestId.current)
+          return;
         setBoard(nextBoard);
         setServerTime(Date.now());
         setIsError(false);
       } catch (error) {
-        if (signal?.aborted) return;
+        if (signal?.aborted || currentRequestId !== boardRequestId.current)
+          return;
         setIsError(true);
         const status = (error as { status?: number })?.status;
         if (status === 401 || status === 403) return;
@@ -97,7 +103,7 @@ export function QueueManagementView() {
             : QUEUE_ERROR_MESSAGES.LOAD_FAILED,
         );
       } finally {
-        if (!signal?.aborted) {
+        if (!signal?.aborted && currentRequestId === boardRequestId.current) {
           setIsLoading(false);
           setIsRefreshing(false);
         }
@@ -107,28 +113,12 @@ export function QueueManagementView() {
   );
 
   useEffect(() => {
-    let isVisible = !document.hidden;
-    const hasOverlay = Boolean(actionState || selectedItem);
-    const controller = new AbortController();
-    const updateVisibility = () => {
-      isVisible = !document.hidden;
-    };
-    document.addEventListener("visibilitychange", updateVisibility);
-    const initialLoad = hasOverlay
-      ? undefined
-      : window.setTimeout(() => void refreshBoard(controller.signal), 0);
-    const interval = hasOverlay
-      ? undefined
-      : window.setInterval(() => {
-          if (isVisible) void refreshBoard(controller.signal);
-        }, QUEUE_POLL_INTERVAL_MS);
+    const stop = startVisiblePolling(refreshBoard, QUEUE_POLL_INTERVAL_MS);
     return () => {
-      controller.abort();
-      if (initialLoad !== undefined) window.clearTimeout(initialLoad);
-      if (interval !== undefined) window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", updateVisibility);
+      stop();
+      boardRequestId.current += 1;
     };
-  }, [refreshBoard, actionState, selectedItem]);
+  }, [refreshBoard]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -137,16 +127,6 @@ export function QueueManagementView() {
         if (controller.signal.aborted) return;
         setSpecialties(nextSpecialties.map(({ id, name }) => ({ id, name })));
         setDoctors(getQueueDoctorOptions(nextDoctors));
-        if (
-          currentUser?.role === "RECEPTIONIST" &&
-          filters.doctorId === "ALL" &&
-          nextDoctors[0]
-        ) {
-          setFilters((current) => ({
-            ...current,
-            doctorId: nextDoctors[0].id,
-          }));
-        }
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
@@ -160,10 +140,10 @@ export function QueueManagementView() {
         }
       });
     return () => controller.abort();
-  }, [currentUser?.role, filters.doctorId, filters.specialtyId]);
+  }, [filters.specialtyId]);
 
   useEffect(() => {
-    const interval = window.setInterval(() => setServerTime(Date.now()), 1000);
+    const interval = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(interval);
   }, []);
 
@@ -216,12 +196,15 @@ export function QueueManagementView() {
 
   const getSecondsToSkip = (item: QueueItem) => {
     if (item.status !== "CALLED") return 0;
-    const elapsed = Math.floor((Date.now() - serverTime) / 1000);
+    const elapsed = Math.max(0, Math.floor((now - serverTime) / 1000));
     return Math.max(0, item.skipAllowedInSeconds - elapsed);
   };
 
   const handleActionSuccess = (response: { board: QueueBoardResponse }) => {
+    boardRequestId.current += 1;
     setBoard(response.board);
+    setIsRefreshing(false);
+    setIsLoading(false);
     setServerTime(Date.now());
   };
 
@@ -243,6 +226,7 @@ export function QueueManagementView() {
         filters={filters}
         specialties={specialties}
         doctors={doctors}
+        canSelectAllDoctors={!isReceptionReadOnly}
         onFilterChange={(key, value) =>
           setFilters((current) => ({ ...current, [key]: value }))
         }
@@ -303,6 +287,7 @@ export function QueueManagementView() {
         <QueueActionModal
           item={actionState.item}
           action={actionState.action}
+          secondsToSkip={getSecondsToSkip(actionState.item)}
           onClose={() => setActionState(null)}
           onRefresh={() => refreshBoard()}
           onSuccess={handleActionSuccess}

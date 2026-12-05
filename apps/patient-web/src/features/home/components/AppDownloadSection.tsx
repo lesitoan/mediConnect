@@ -49,34 +49,28 @@ export default function AppDownloadSection() {
 
                                 <div className="flex flex-col gap-3">
                                     <div className="flex flex-wrap gap-3">
-                                        <a
-                                            href="#"
-                                            className="flex items-center gap-2.5 rounded-xl border border-white/20 bg-[#0B1F3A] px-4 py-2.5 text-white transition hover:bg-black"
-                                        >
+                                        <span className="flex items-center gap-2.5 rounded-xl border border-white/20 bg-[#0B1F3A]/80 px-4 py-2.5 text-white">
                                             <Apple className="h-6 w-6" />
                                             <span className="leading-tight">
                                                 <span className="block text-[9px] uppercase text-white/70">
-                                                    Tải trên
+                                                    Sắp ra mắt trên
                                                 </span>
                                                 <span className="block text-sm font-bold">
                                                     App Store
                                                 </span>
                                             </span>
-                                        </a>
-                                        <a
-                                            href="#"
-                                            className="flex items-center gap-2.5 rounded-xl border border-white/20 bg-[#0B1F3A] px-4 py-2.5 text-white transition hover:bg-black"
-                                        >
+                                        </span>
+                                        <span className="flex items-center gap-2.5 rounded-xl border border-white/20 bg-[#0B1F3A]/80 px-4 py-2.5 text-white">
                                             <PlayStore className="h-6 w-6" />
                                             <span className="leading-tight">
                                                 <span className="block text-[9px] uppercase text-white/70">
-                                                    Tải trên
+                                                    Sắp ra mắt trên
                                                 </span>
                                                 <span className="block text-sm font-bold">
                                                     Google Play
                                                 </span>
                                             </span>
-                                        </a>
+                                        </span>
                                     </div>
 
                                     <div className="flex flex-wrap gap-3">

@@ -5,15 +5,14 @@ import { useState } from "react";
 import {
   ArrowLeft,
   Building,
-  CreditCard,
   Lock,
   QrCode,
-  Wallet,
   Zap,
 } from "@/components/layout/icons";
 import { fmt } from "../data";
+import type { SepayQrData } from "../services/paymentsService";
 
-export type MethodKey = "qr" | "atm" | "card" | "wallet" | "counter";
+export type MethodKey = "qr" | "counter";
 
 type Option = {
   key: MethodKey;
@@ -22,37 +21,15 @@ type Option = {
   icon: (p: React.SVGProps<SVGSVGElement>) => React.ReactElement;
   badge?: string;
   tag?: string;
-  chips?: string[];
 };
 
 const OPTIONS: Option[] = [
   {
     key: "qr",
-    title: "Quét mã VietQR / VNPAY-QR",
-    desc: "Hỗ trợ tất cả ứng dụng ngân hàng & ví điện tử, xử lý gạch nợ tức thì 3s.",
+    title: "Quét mã VietQR SePay",
+    desc: "Hỗ trợ tất cả ứng dụng ngân hàng & ví điện tử, tự động gạch nợ ngay khi chuyển khoản.",
     icon: QrCode,
     badge: "KHUYÊN DÙNG",
-  },
-  {
-    key: "atm",
-    title: "Thẻ ATM / Internet Banking (NAPAS)",
-    desc: "Kết nối hơn 42 ngân hàng nội địa Việt Nam qua cổng thanh toán bảo mật Napas.",
-    icon: CreditCard,
-    chips: ["Vietcombank", "BIDV", "Techcombank", "+39 khác"],
-  },
-  {
-    key: "card",
-    title: "Thẻ quốc tế Visa / MasterCard / JCB",
-    desc: "Miễn phí phí giao dịch quốc tế, xác thực 3D-Secure tiêu chuẩn EMVCo.",
-    icon: CreditCard,
-    chips: ["VISA", "MasterCard", "JCB"],
-  },
-  {
-    key: "wallet",
-    title: "Ví điện tử MoMo / ZaloPay / Apple Pay",
-    desc: "Chạm thanh toán một chạm nhanh chóng qua thiết bị di động đã liên kết.",
-    icon: Wallet,
-    chips: ["MoMo", "ZaloPay", "Apple Pay"],
   },
   {
     key: "counter",
@@ -68,14 +45,14 @@ type Props = {
   remaining: number;
   paying: boolean;
   error: string;
+  sepayQr: SepayQrData | null;
   onPay: (method: MethodKey) => void;
 };
 
-export default function PaymentMethods({ code, remaining, paying, error, onPay }: Props) {
+export default function PaymentMethods({ code, remaining, paying, error, sepayQr, onPay }: Props) {
   const [method, setMethod] = useState<MethodKey>("qr");
 
   const shortCode = `MDC${code.split("-").pop()}`;
-  const transferNote = `${shortCode} ${Math.round(remaining / 1000)}K`;
 
   return (
     <>
@@ -138,35 +115,48 @@ export default function PaymentMethods({ code, remaining, paying, error, onPay }
                       {o.desc}
                     </span>
 
-                    {o.chips && (
-                      <span className="mt-3 flex flex-wrap gap-2">
-                        {o.chips.map((c) => (
-                          <span
-                            key={c}
-                            className="rounded-md bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-600"
-                          >
-                            {c}
-                          </span>
-                        ))}
-                      </span>
-                    )}
-
                     {o.key === "qr" && active && (
                       <span className="mt-3 flex items-center gap-4 rounded-lg bg-white p-3 ring-1 ring-slate-100">
-                        {/* TODO: thay bằng mã QR thật do SePay/backend tạo cho hóa đơn */}
-                        <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-[#0A5A84]">
-                          <QrCode className="h-12 w-12" />
-                        </span>
-                        <span className="text-[11px] leading-relaxed text-slate-600">
-                          <span className="block font-bold text-slate-800">
-                            Mã giao dịch động: {shortCode.replace("MDC", "MDC-")}
-                          </span>
-                          <span className="block">Nội dung tự động: {transferNote}</span>
-                          <span className="mt-1 flex items-center gap-1 font-bold text-[#2B6CB0]">
-                            <Zap className="h-3 w-3" />
-                            Tự động đóng phiên khi chuyển khoản thành công
-                          </span>
-                        </span>
+                        {sepayQr ? (
+                          <>
+                            <img
+                              src={sepayQr.qrImageUrl}
+                              alt={`Mã QR thanh toán ${sepayQr.paymentCode}`}
+                              className="h-24 w-24 shrink-0 rounded-lg border border-slate-200 bg-white object-contain"
+                            />
+                            <span className="text-[11px] leading-relaxed text-slate-600">
+                              <span className="block font-bold text-slate-800">
+                                {sepayQr.bankCode} • {sepayQr.accountNumber} ({sepayQr.accountName})
+                              </span>
+                              <span className="block">
+                                Nội dung CK: <b className="text-[#0A5A84]">{sepayQr.paymentCode}</b> • Số tiền:{" "}
+                                <b>{fmt(Number(sepayQr.amount))} VNĐ</b>
+                              </span>
+                              <span className="mt-1 flex items-center gap-1 font-bold text-[#2B6CB0]">
+                                <Zap className="h-3 w-3" />
+                                Đang chờ xác nhận chuyển khoản tự động...
+                              </span>
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-[#0A5A84]">
+                              <QrCode className="h-12 w-12" />
+                            </span>
+                            <span className="text-[11px] leading-relaxed text-slate-600">
+                              <span className="block font-bold text-slate-800">
+                                Mã phiên: {shortCode.replace("MDC", "MDC-")}
+                              </span>
+                              <span className="block">
+                                Bấm nút bên dưới để tạo mã VietQR SePay theo hóa đơn thật
+                              </span>
+                              <span className="mt-1 flex items-center gap-1 font-bold text-[#2B6CB0]">
+                                <Zap className="h-3 w-3" />
+                                Tự động đóng phiên khi chuyển khoản thành công
+                              </span>
+                            </span>
+                          </>
+                        )}
                       </span>
                     )}
                   </span>
@@ -199,10 +189,12 @@ export default function PaymentMethods({ code, remaining, paying, error, onPay }
           >
             <Lock className="h-4 w-4" />
             {paying
-              ? "Đang xử lý..."
+              ? "Đang tạo mã QR..."
               : method === "counter"
                 ? "Lấy số ưu tiên tại quầy"
-                : `Xác nhận Thanh toán ${fmt(remaining)} VNĐ`}
+                : sepayQr
+                  ? "Tạo lại mã VietQR"
+                  : `Thanh toán ${fmt(remaining)} VNĐ`}
           </button>
         </div>
       </section>

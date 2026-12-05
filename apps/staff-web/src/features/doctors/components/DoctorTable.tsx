@@ -29,6 +29,7 @@ export function DoctorTable({
           <TableHead>Bác sĩ</TableHead>
           <TableHead>Chuyên khoa / Phòng</TableHead>
           <TableHead>CCHN</TableHead>
+          <TableHead>Đánh giá bệnh nhân</TableHead>
           <TableHead>Trạng thái</TableHead>
           <TableHead>Thao tác</TableHead>
         </TableRow>
@@ -53,6 +54,11 @@ export function DoctorTable({
               </p>
             </TableCell>
             <TableCell>{doctor.licenseNumber}</TableCell>
+            <TableCell>
+              {doctor.reviewCount
+                ? `${doctor.averageRating?.toFixed(1)}/5 (${doctor.reviewCount})`
+                : "Chưa có đánh giá"}
+            </TableCell>
             <TableCell>
               <Badge variant={doctor.isActive ? "success" : "neutral"}>
                 {doctor.isPaused

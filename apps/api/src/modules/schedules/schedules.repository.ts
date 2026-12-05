@@ -7,6 +7,7 @@ import {
   StaffWorkScheduleStatus,
 } from '../../generated/prisma/enums';
 import { sqlTable } from '../database/utils/sql-table';
+import { getCurrentTime } from '../../common/utils/e2e-clock';
 
 type DatabaseClient = PrismaService | Prisma.TransactionClient;
 
@@ -70,11 +71,17 @@ export class SchedulesRepository {
     });
   }
 
-  findActiveDoctors() {
+  findActiveDoctors(doctorId?: string, specialtyId?: string) {
     return this.prisma.doctor.findMany({
       where: {
         isActive: true,
-        user: { status: 'ACTIVE', deletedAt: null },
+        ...(doctorId ? { id: doctorId } : {}),
+        ...(specialtyId ? { specialtyId } : {}),
+        user: {
+          status: 'ACTIVE',
+          deletedAt: null,
+          role: { name: 'DOCTOR', status: 'ACTIVE', deletedAt: null },
+        },
         specialty: { isActive: true },
       },
       include: { user: true },
@@ -97,8 +104,8 @@ export class SchedulesRepository {
     });
   }
 
-  findWorkSchedule(id: string) {
-    return this.prisma.staffWorkSchedule.findUnique({
+  findWorkSchedule(id: string, client: DatabaseClient = this.prisma) {
+    return client.staffWorkSchedule.findUnique({
       where: { id },
       include: {
         staffUser: { include: { role: true, doctor: true } },
@@ -128,7 +135,23 @@ export class SchedulesRepository {
         startsAt: { gte: startsAt, lt: endsAt },
         doctorSchedule: { doctorId },
       },
-      select: { startsAt: true },
+      select: { startsAt: true, endsAt: true },
+    });
+  }
+
+  findDoctorSchedulesForMatrix(
+    doctorIds: string[],
+    startsAt: Date,
+    endsAt: Date,
+  ) {
+    if (!doctorIds.length) return Promise.resolve([]);
+    return this.prisma.doctorSchedule.findMany({
+      where: {
+        doctorId: { in: doctorIds },
+        startsAt: { lt: endsAt },
+        endsAt: { gt: startsAt },
+      },
+      select: { doctorId: true, startsAt: true, endsAt: true, status: true },
     });
   }
 
@@ -157,6 +180,16 @@ export class SchedulesRepository {
         doctorSchedule: { select: { doctorId: true } },
       },
     });
+  }
+
+  lockStaffWorkScheduleCreation(
+    client: Prisma.TransactionClient,
+    staffUserId: string,
+  ) {
+    const lockKey = `work-schedule:${staffUserId}`;
+    return client.$queryRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))::text`,
+    );
   }
 
   lockDoctorScheduleMaterialization(
@@ -224,21 +257,21 @@ export class SchedulesRepository {
   }
 
   findWorkSchedulesForLeave(staffUserId: string, startsAt: Date, endsAt: Date) {
+    const dateOnly = (value: Date) =>
+      new Date(
+        new Date(value.getTime() + 7 * 3600000).toISOString().slice(0, 10) +
+          'T00:00:00.000Z',
+      );
     return this.prisma.staffWorkSchedule.findMany({
       where: {
         staffUserId,
-        status: {
-          in: [
-            StaffWorkScheduleStatus.DRAFT,
-            StaffWorkScheduleStatus.PUBLISHED,
-          ],
-        },
-        startsAt: { lt: endsAt },
-        endsAt: { gt: startsAt },
-        effectiveFrom: { lte: endsAt },
-        OR: [{ effectiveTo: null }, { effectiveTo: { gte: startsAt } }],
+        status: StaffWorkScheduleStatus.PUBLISHED,
+        effectiveFrom: { lte: dateOnly(new Date(endsAt.getTime() - 1)) },
+        OR: [
+          { effectiveTo: null },
+          { effectiveTo: { gte: dateOnly(startsAt) } },
+        ],
       },
-      select: { id: true },
     });
   }
 
@@ -259,8 +292,9 @@ export class SchedulesRepository {
     dayOfWeek: number,
     effectiveFrom: Date,
     effectiveTo: Date | null,
+    client: DatabaseClient = this.prisma,
   ) {
-    return this.prisma.staffWorkSchedule.findMany({
+    return client.staffWorkSchedule.findMany({
       where: {
         staffUserId,
         dayOfWeek,
@@ -284,13 +318,17 @@ export class SchedulesRepository {
   ) {
     return this.prisma.leaveRequest.findMany({
       where: {
-        OR: [
-          { staffUserId: { in: staffUserIds } },
-          { doctorId: { in: doctorIds } },
+        AND: [
+          {
+            OR: [
+              { staffUserId: { in: staffUserIds } },
+              { doctorId: { in: doctorIds } },
+            ],
+          },
+          { OR: [{ endsAt: null }, { endsAt: { gt: startsAt } }] },
         ],
         status: LeaveRequestStatus.APPROVED,
         startsAt: { lt: endsAt },
-        endsAt: { gt: startsAt },
       },
       select: {
         id: true,
@@ -580,6 +618,7 @@ export class SchedulesRepository {
       where: {
         id: slotId,
         isBlocked: false,
+        startsAt: { gt: getCurrentTime() },
         doctorSchedule: {
           doctorId,
           status: 'PUBLISHED',
@@ -630,7 +669,7 @@ export class SchedulesRepository {
           in: [LeaveRequestStatus.RESOLVING, LeaveRequestStatus.APPROVED],
         },
         startsAt: { lt: endsAt },
-        endsAt: { gt: startsAt },
+        OR: [{ endsAt: null }, { endsAt: { gt: startsAt } }],
       },
     });
   }
@@ -785,6 +824,7 @@ export class SchedulesRepository {
     now: Date;
     startHour: number;
     endHour: number;
+    walkIn?: boolean;
     query: {
       doctorId?: string;
       specialtyId?: string;
@@ -814,23 +854,40 @@ export class SchedulesRepository {
         JOIN ${sqlTable(this.prisma.schemaName, 'doctor_schedules')} ds ON ds.id = s.doctor_schedule_id
         JOIN ${sqlTable(this.prisma.schemaName, 'doctors')} d ON d.id = ds.doctor_id
         JOIN ${sqlTable(this.prisma.schemaName, 'users')} u ON u.id = d.user_id
+        JOIN ${sqlTable(this.prisma.schemaName, 'roles')} r ON r.id = u."roleId"
         JOIN ${sqlTable(this.prisma.schemaName, 'specialties')} sp ON sp.id = d.specialty_id
         WHERE s.starts_at >= ${input.from} AND s.starts_at < ${input.until}
-          AND s.starts_at >= (${input.now}::timestamptz + INTERVAL '2 hours')
+          ${
+            input.walkIn
+              ? Prisma.sql`AND s.ends_at > ${input.now}
+          AND (
+            (s.starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date > (${input.now}::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+            OR (
+              (
+                EXTRACT(HOUR FROM s.starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh') * 60
+                  + EXTRACT(MINUTE FROM s.starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh') < 720
+                AND EXTRACT(HOUR FROM ${input.now}::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh') * 60
+                  + EXTRACT(MINUTE FROM ${input.now}::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh') <= 690
+              )
+              OR (
+                EXTRACT(HOUR FROM s.starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh') * 60
+                  + EXTRACT(MINUTE FROM s.starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh') >= 720
+                AND EXTRACT(HOUR FROM ${input.now}::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh') * 60
+                  + EXTRACT(MINUTE FROM ${input.now}::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh') <= 1050
+              )
+            )
+          )`
+              : Prisma.sql`AND s.starts_at > ${input.now}::timestamptz`
+          }
           AND EXTRACT(EPOCH FROM (s.ends_at - s.starts_at)) = 1800
           AND EXTRACT(HOUR FROM s.starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh') * 60
             + EXTRACT(MINUTE FROM s.starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh') >= 480
           AND EXTRACT(HOUR FROM s.ends_at AT TIME ZONE 'Asia/Ho_Chi_Minh') * 60
             + EXTRACT(MINUTE FROM s.ends_at AT TIME ZONE 'Asia/Ho_Chi_Minh') <= 1080
           AND s.starts_at >= ds.starts_at AND s.ends_at <= ds.ends_at
-          AND (
-            SELECT count(*)
-            FROM ${sqlTable(this.prisma.schemaName, 'appointment_slots')} prior_slots
-            WHERE prior_slots.doctor_schedule_id = s.doctor_schedule_id
-              AND prior_slots.starts_at <= s.starts_at
-          ) <= 8
           AND s.is_blocked = false AND ds.status = 'PUBLISHED'
           AND d.is_active = true AND sp.is_active = true AND u.status = 'ACTIVE' AND u.deleted_at IS NULL
+          AND r.name = 'DOCTOR' AND r.status = 'ACTIVE' AND r.deleted_at IS NULL
           ${input.query.specialtyId ? Prisma.sql`AND sp.id = ${input.query.specialtyId}::uuid` : Prisma.empty}
           ${input.query.doctorId ? Prisma.sql`AND d.id = ${input.query.doctorId}::uuid` : Prisma.empty}
           AND EXTRACT(HOUR FROM s.starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh') >= ${input.startHour}
@@ -842,7 +899,7 @@ export class SchedulesRepository {
               + EXTRACT(MINUTE FROM s.ends_at AT TIME ZONE 'Asia/Ho_Chi_Minh') > 720
           )
           AND NOT EXISTS (SELECT 1 FROM ${sqlTable(this.prisma.schemaName, 'leave_requests')} l WHERE l.doctor_id = d.id
-            AND l.status IN ('RESOLVING', 'APPROVED') AND l.starts_at < s.ends_at AND l.ends_at > s.starts_at)
+            AND l.status IN ('RESOLVING', 'APPROVED') AND l.starts_at < s.ends_at AND (l.ends_at IS NULL OR l.ends_at > s.starts_at))
           AND NOT EXISTS (SELECT 1 FROM ${sqlTable(this.prisma.schemaName, 'care_sessions')} cs
             JOIN ${sqlTable(this.prisma.schemaName, 'appointments')} a ON a.id = cs.appointment_id
             WHERE cs.appointment_slot_id = s.id AND cs.status NOT IN ('CANCELLED', 'NO_SHOW') AND a.status <> 'CANCELLED')
@@ -856,9 +913,22 @@ export class SchedulesRepository {
     return result;
   }
 
-  transaction<T>(callback: (client: Prisma.TransactionClient) => Promise<T>) {
-    return this.prisma.$transaction(callback, {
-      isolationLevel: 'Serializable',
-    });
+  async transaction<T>(
+    callback: (client: Prisma.TransactionClient) => Promise<T>,
+    isolationLevel: Prisma.TransactionIsolationLevel = 'Serializable',
+  ): Promise<T> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(callback, {
+          isolationLevel,
+        });
+      } catch (error) {
+        const code =
+          typeof error === 'object' && error !== null && 'code' in error
+            ? (error as { code?: unknown }).code
+            : undefined;
+        if (code !== 'P2034' || attempt >= 3) throw error;
+      }
+    }
   }
 }

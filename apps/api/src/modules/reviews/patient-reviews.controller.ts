@@ -1,3 +1,5 @@
+import { AuthPermission } from '../authentication/decorators/auth-permission.decorator';
+import { PermissionEnum } from '../authentication/constants/permissions.constant';
 import {
   Body,
   Controller,
@@ -24,11 +26,13 @@ export class PatientReviewsController {
   constructor(private readonly reviewsService: ReviewsService) {}
 
   @Get('reviews/eligible-visits')
+  @AuthPermission(PermissionEnum.REVIEWS_CREATE_ME)
   async list(@CurrentUser() user: CurrentUserDto) {
     return new ApiResponseDto(await this.reviewsService.listEligible(user));
   }
 
   @Get('consultations/:id/review')
+  @AuthPermission(PermissionEnum.REVIEWS_CREATE_ME)
   async get(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @CurrentUser() user: CurrentUserDto,
@@ -37,6 +41,7 @@ export class PatientReviewsController {
   }
 
   @Post('consultations/:id/review')
+  @AuthPermission(PermissionEnum.REVIEWS_CREATE_ME)
   async create(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() input: CreateReviewDto,
@@ -48,6 +53,7 @@ export class PatientReviewsController {
   }
 
   @Patch('consultations/:id/review')
+  @AuthPermission(PermissionEnum.REVIEWS_CREATE_ME)
   async update(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() input: UpdateReviewDto,

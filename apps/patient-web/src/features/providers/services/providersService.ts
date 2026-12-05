@@ -8,6 +8,8 @@ export type PublicDoctor = {
   bio: string | null;
   avatarUrl: string | null;
   isActive: boolean;
+  averageRating?: number | null;
+  reviewCount?: number;
   specialty: {
     id: string;
     code: string;

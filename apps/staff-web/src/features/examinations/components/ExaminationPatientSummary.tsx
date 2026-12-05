@@ -3,6 +3,39 @@ import { AlertTriangle, Pencil } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/button";
 import type { Examination } from "../types/examinationTypes";
+function formatAllergySeverity(severity?: string) {
+  switch (severity) {
+    case "SEVERE":
+      return { label: "Mức độ nặng", className: "bg-danger-bg text-danger" };
+    case "MODERATE":
+      return {
+        label: "Mức độ trung bình",
+        className: "bg-amber-50 text-amber-700",
+      };
+    case "MILD":
+      return { label: "Mức độ nhẹ", className: "bg-blue-50 text-primary" };
+    default:
+      return {
+        label: "Đã ghi nhận dị ứng",
+        className: "bg-danger-bg text-danger",
+      };
+  }
+}
+
+function getHistoryConfirmationSummary(item: Examination) {
+  const conditions = item.historyConditions ?? [];
+  if (conditions.length === 0) {
+    return item.history.trim()
+      ? "Chưa phân loại trạng thái xác nhận"
+      : "Chưa có tiền sử bệnh lý được ghi nhận";
+  }
+  const confirmedCount = conditions.filter((entry) => entry.isConfirmed).length;
+  if (confirmedCount === conditions.length) {
+    return `Đã xác nhận ${confirmedCount}/${conditions.length} mục tiền sử`;
+  }
+  return `Đã xác nhận ${confirmedCount}/${conditions.length} mục (${conditions.length - confirmedCount} mục chờ bác sĩ xác nhận)`;
+}
+
 export function ExaminationPatientSummary({
   item,
   onHistory,
@@ -12,6 +45,9 @@ export function ExaminationPatientSummary({
   onHistory: () => void;
   onRecords: () => void;
 }) {
+  const hasAllergy = item.allergy !== "Chưa ghi nhận";
+  const severityBadge = formatAllergySeverity(item.allergySeverity);
+
   return (
     <aside className="space-y-4">
       <Card className="p-4 shadow-none">
@@ -22,8 +58,7 @@ export function ExaminationPatientSummary({
         <div className="mt-3 border-t border-border pt-3 text-caption leading-relaxed text-muted">
           <p className="mb-1 text-body text-foreground">{item.appointmentTime || "-"}</p>
           <p>
-            Điện thoại: {item.phone || "-"} · CCCD: {item.nationalId || "-"} · BHYT:
-            ?
+            Điện thoại: {item.phone || "-"} · CCCD: {item.nationalId || "-"}
           </p>
         </div>
       </Card>
@@ -36,13 +71,15 @@ export function ExaminationPatientSummary({
           {item.allergy}
         </p>
         <p className="mt-2 text-caption leading-relaxed text-muted">
-          {item.allergy === "Chưa ghi nhận"
-            ? "Xác nhận thông tin dị ứng theo hồ sơ."
-            : item.allergyDetails || ""}
+          {!hasAllergy
+            ? "Chưa ghi nhận dị ứng trong hồ sơ."
+            : item.allergyDetails || "Xem chi tiết dị ứng trong hồ sơ bệnh nhân."}
         </p>
-        {item.allergy !== "Chưa ghi nhận" && (
-          <span className="mt-3 inline-block rounded-app-sm bg-danger-bg px-2 py-1 text-label font-bold text-danger">
-            Cực kỳ nghiêm trọng
+        {hasAllergy && (
+          <span
+            className={`mt-3 inline-block rounded-app-sm px-2 py-1 text-label font-bold ${severityBadge.className}`}
+          >
+            {severityBadge.label}
           </span>
         )}
       </Card>
@@ -59,9 +96,11 @@ export function ExaminationPatientSummary({
             <Pencil className="size-3 text-muted" />
           </Button>
         </div>
-        <p className="mt-2 text-caption font-medium">{item.history}</p>
+        <p className="mt-2 text-caption font-medium">
+          {item.history || "Chưa ghi nhận"}
+        </p>
         <p className="mt-1 text-label text-muted">
-          Trạng thái xác nhận theo hồ sơ (Đã xác nhận)
+          {getHistoryConfirmationSummary(item)}
         </p>
         <div className="mt-3 border-t border-border pt-2">
           <Button

@@ -319,6 +319,135 @@ export class SepayPaymentsService {
     return { success: true };
   }
 
+  async listUnmatchedTransactions() {
+    const items = await this.prisma.paymentTransaction.findMany({
+      where: {
+        invoiceId: null,
+        transactionType: 'PAYMENT',
+        status: PaymentTransactionStatus.PENDING_RECONCILIATION,
+      },
+      select: {
+        id: true,
+        provider: true,
+        externalTransactionId: true,
+        amount: true,
+        status: true,
+        occurredAt: true,
+        reconciliationNote: true,
+        createdAt: true,
+        webhookPayload: true,
+      },
+      orderBy: { occurredAt: 'desc' },
+      take: 100,
+    });
+    return { items, total: items.length };
+  }
+
+  async reconcileTransaction(
+    transactionId: string,
+    invoiceId: string,
+    actor: CurrentUserDto,
+    note?: string,
+  ) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const lockedRows = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM ${sqlTable(this.prisma.schemaName, 'payment_transactions')}
+          WHERE id = ${transactionId}::uuid FOR UPDATE
+        `;
+        if (!lockedRows.length) {
+          throw new NotFoundException('Payment transaction not found');
+        }
+        const txRecord = await tx.paymentTransaction.findUniqueOrThrow({
+          where: { id: transactionId },
+        });
+        if (
+          txRecord.invoiceId !== null ||
+          txRecord.transactionType !== 'PAYMENT' ||
+          txRecord.status !== PaymentTransactionStatus.PENDING_RECONCILIATION
+        ) {
+          throw new ConflictException(
+            'Payment transaction is already reconciled or cannot be matched',
+          );
+        }
+        const invoice = await this.lock(tx, invoiceId);
+        if (invoice.status !== 'OPEN') {
+          throw new ConflictException('Invoice is not open for payment');
+        }
+        if (invoice.currency !== 'VND') {
+          throw new ConflictException('Invoice currency mismatch');
+        }
+        const summary = await this.invoices.summary(tx, invoice.id);
+        if (
+          invoice.refundRequestedAt ||
+          invoice.refundRequestedAmount !== null ||
+          new Prisma.Decimal(summary.refundedAmount).gt(0)
+        ) {
+          throw new ConflictException(
+            'Invoice is in refund workflow and cannot be matched',
+          );
+        }
+        const reconciliationNote = note?.trim() || 'MANUAL_RECONCILED';
+        const updated = await tx.paymentTransaction.updateMany({
+          where: {
+            id: transactionId,
+            invoiceId: null,
+            transactionType: 'PAYMENT',
+            status: PaymentTransactionStatus.PENDING_RECONCILIATION,
+          },
+          data: {
+            invoiceId: invoice.id,
+            status: PaymentTransactionStatus.SUCCESS,
+            reconciliationNote,
+          },
+        });
+        if (updated.count !== 1) {
+          throw new ConflictException(
+            'Payment transaction was reconciled concurrently',
+          );
+        }
+        await this.completePaidCareSession(tx, invoice);
+        await this.audit.record(
+          {
+            actor: {
+              type: 'USER',
+              id: actor.id,
+              name: actor.name,
+              role: actor.role as UserRole,
+            },
+            actionCode: 'SEPAY_PAYMENT_MANUAL_RECONCILE',
+            module: 'PAYMENTS',
+            targetType: 'PAYMENT_TRANSACTION',
+            targetId: transactionId,
+            result: AuditLogResult.SUCCESS,
+            before: {
+              invoiceId: null,
+              status: txRecord.status,
+              reconciliationReason: txRecord.reconciliationNote,
+            },
+            after: {
+              invoiceId: invoice.id,
+              amount: txRecord.amount.toString(),
+              status: PaymentTransactionStatus.SUCCESS,
+              reconciliationNote,
+            },
+          },
+          tx,
+        );
+        const reconciledTransaction =
+          await tx.paymentTransaction.findUniqueOrThrow({
+            where: { id: transactionId },
+          });
+        const updatedSummary = await this.invoices.summary(tx, invoice.id);
+        return {
+          transaction: reconciledTransaction,
+          invoiceSummary: updatedSummary,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+  }
+
   private async completePaidCareSession(
     tx: Prisma.TransactionClient,
     invoice: { id: string; consultationId: string | null },

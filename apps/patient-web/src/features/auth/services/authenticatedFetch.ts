@@ -1,18 +1,26 @@
+import { getSessionActivity } from "../sessionActivity";
 import { clearStoredSession } from "../sessionStore";
 
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ||
   "http://localhost:4000/api/v1";
 
-async function refreshSession() {
-  const response = await fetch(`${API_URL}/authentication/refresh`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({}),
-  });
+let inflightRefresh: Promise<boolean> | null = null;
 
-  return response.ok;
+async function refreshSession() {
+  if (!inflightRefresh) {
+    inflightRefresh = fetch(`${API_URL}/authentication/refresh`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    })
+      .then((response) => response.ok)
+      .finally(() => {
+        inflightRefresh = null;
+      });
+  }
+  return inflightRefresh;
 }
 
 export async function authenticatedFetch(
@@ -23,10 +31,15 @@ export async function authenticatedFetch(
     fetch(`${API_URL}${path}`, {
       ...init,
       credentials: "include",
+      headers: new Headers({ ...Object.fromEntries(new Headers(init?.headers)), "X-Session-Activity": getSessionActivity() }),
     });
 
   let response = await request();
-  if (response.status !== 401 || path.startsWith("/authentication/")) {
+  const isPublicAuthPath =
+    path.startsWith("/authentication/") &&
+    path !== "/authentication/change_password" &&
+    path !== "/authentication/logout";
+  if (response.status !== 401 || isPublicAuthPath) {
     return response;
   }
 
@@ -41,7 +54,7 @@ export async function authenticatedFetch(
   }
 
   response = await request();
-  if (response.status === 401) {
+  if (response.status === 401 && path !== "/authentication/change_password") {
     clearStoredSession();
   }
   return response;

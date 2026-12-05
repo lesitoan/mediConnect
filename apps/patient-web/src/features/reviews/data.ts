@@ -1,3 +1,4 @@
+import { CLINIC_TIME_ZONE } from "@/lib/date/clinicDate";
 import { getEligibleVisits } from "./services/reviewsService";
 
 export type Visit = {
@@ -19,21 +20,33 @@ function initialsOf(name: string) {
   return last.charAt(0).toUpperCase();
 }
 
-export async function getVisit(code: string): Promise<Visit | null> {
+export async function getVisit(
+  code: string,
+  consultationId?: string,
+): Promise<Visit | null> {
   const eligibleVisits = await getEligibleVisits();
-  const item = eligibleVisits.find(
-    ({ consultation }) =>
-      consultation.careSession.appointment.appointmentCode === code,
-  );
+  const item =
+    (consultationId
+      ? eligibleVisits.find(
+          ({ consultation }) => consultation.id === consultationId,
+        )
+      : undefined) ??
+    eligibleVisits.find(
+      ({ consultation }) =>
+        consultation.careSession.appointment.appointmentCode === code,
+    );
   if (!item) return null;
 
   const { consultation } = item;
   const { careSession } = consultation;
-  const doctor = careSession.appointmentSlot.doctorSchedule.doctor;
-  const startsAt = new Date(careSession.appointmentSlot.startsAt);
+  const doctor = careSession.appointmentSlot?.doctorSchedule.doctor;
+  const startsAt = careSession.appointmentSlot
+    ? new Date(careSession.appointmentSlot.startsAt)
+    : new Date(consultation.completedAt ?? Date.now());
   const completedAt = consultation.completedAt
     ? new Date(consultation.completedAt)
     : startsAt;
+  const doctorName = doctor?.user.fullName ?? "Bác sĩ";
 
   return {
     code,
@@ -42,15 +55,19 @@ export async function getVisit(code: string): Promise<Visit | null> {
     consultationId: consultation.id,
     isPaid: true,
     doctor: {
-      name: doctor.user.fullName,
+      name: doctorName,
       specialty: careSession.specialty.name,
       clinic: CLINIC,
-      initials: initialsOf(doctor.user.fullName),
+      initials: initialsOf(doctorName),
     },
     time: `${startsAt.toLocaleTimeString("vi-VN", {
       hour: "2-digit",
       minute: "2-digit",
-    })} - ${completedAt.toLocaleDateString("vi-VN")}`,
+      hour12: false,
+      timeZone: CLINIC_TIME_ZONE,
+    })} - ${completedAt.toLocaleDateString("vi-VN", {
+      timeZone: CLINIC_TIME_ZONE,
+    })}`,
     diagnosis: "Theo hồ sơ phiên khám",
     room: careSession.specialty.roomCode
       ? `Phòng ${careSession.specialty.roomCode}`

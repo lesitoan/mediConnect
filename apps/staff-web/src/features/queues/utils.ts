@@ -66,12 +66,6 @@ export function getQueueSubtitle(item: QueueItem): string {
   return `Đã bỏ qua ${item.skipCount} lần`;
 }
 
-export function getQueueStatusLabel(status: QueueStatus): string {
-  return status === "SKIPPED"
-    ? "Đã bỏ qua"
-    : QUEUE_STATUS_PRESENTATION[status].label;
-}
-
 export function getQueueErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }

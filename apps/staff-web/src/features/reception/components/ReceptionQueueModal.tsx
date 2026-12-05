@@ -21,6 +21,20 @@ interface ReceptionQueueModalProps {
   onClose: () => void;
 }
 
+const RECEPTION_QUEUE_STATUS_LABELS: Record<string, string> = {
+  CHECKED_IN: "Đã tiếp nhận",
+  WAITING: "Đang chờ khám",
+  CALLED: "Đang gọi vào khám",
+  IN_CONSULTATION: "Đang khám",
+  WAITING_LAB: "Chờ kết quả CLS",
+  PAUSED: "Tạm dừng khám",
+  SKIPPED: "Đã bỏ qua lượt",
+  WAITING_PAYMENT: "Chờ thanh toán",
+  COMPLETED: "Đã hoàn thành",
+  INCOMPLETE: "Chưa hoàn tất",
+  NO_SHOW: "Quá hạn check-in",
+};
+
 function clinicToday(): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Ho_Chi_Minh",
@@ -123,7 +137,9 @@ export function ReceptionQueueModal({
                     </td>
                     <td className="px-2 py-2">{item.patientName}</td>
                     <td className="px-2 py-2">{item.appointmentTime}</td>
-                    <td className="px-2 py-2">{item.status}</td>
+                    <td className="px-2 py-2">
+                      {RECEPTION_QUEUE_STATUS_LABELS[item.status] ?? item.status}
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -1,6 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../database/services/prisma.service';
+import { SESSION_IDLE_TIMEOUT_MS } from '../../authentication/constants/token.constant';
 
 @Injectable()
 export class UserSessionsService {
@@ -17,16 +18,34 @@ export class UserSessionsService {
     return tx.authSession.findUnique({ where: { id } });
   }
 
-  async assertActive(id: string, userId: string): Promise<void> {
-    const session = await this.prisma.authSession.findUnique({ where: { id } });
-    if (
-      !session ||
-      session.userId !== userId ||
-      session.revokedAt ||
-      session.expiresAt.getTime() <= Date.now()
-    ) {
-      throw new UnauthorizedException('Invalid or expired session');
+  async assertActive(
+    id: string,
+    userId: string,
+    isPassive = false,
+  ): Promise<void> {
+    const now = new Date();
+    const where = {
+      id,
+      userId,
+      revokedAt: null,
+      expiresAt: { gt: now },
+      lastActiveAt: { gt: new Date(now.getTime() - SESSION_IDLE_TIMEOUT_MS) },
+    };
+    if (isPassive) {
+      const session = await this.prisma.authSession.findFirst({
+        where,
+        select: { id: true },
+      });
+      if (!session)
+        throw new UnauthorizedException('Invalid or expired session');
+      return;
     }
+    const active = await this.prisma.authSession.updateMany({
+      where,
+      data: { lastActiveAt: now },
+    });
+    if (active.count !== 1)
+      throw new UnauthorizedException('Invalid or expired session');
   }
 
   rotate(
@@ -41,8 +60,9 @@ export class UserSessionsService {
         refreshTokenHash: previousHash,
         revokedAt: null,
         expiresAt: { gt: new Date() },
+        lastActiveAt: { gt: new Date(Date.now() - SESSION_IDLE_TIMEOUT_MS) },
       },
-      data: { refreshTokenHash: nextHash, lastActiveAt: new Date() },
+      data: { refreshTokenHash: nextHash },
     });
   }
 
@@ -60,7 +80,12 @@ export class UserSessionsService {
 
   async listActive(userId: string, currentId: string) {
     const sessions = await this.prisma.authSession.findMany({
-      where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
+      where: {
+        userId,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+        lastActiveAt: { gt: new Date(Date.now() - SESSION_IDLE_TIMEOUT_MS) },
+      },
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,

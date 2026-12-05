@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   Calendar,
   Clock,
@@ -10,7 +11,7 @@ import {
   Star,
   X,
 } from "@/components/layout/icons";
-import type { Appointment } from "../data";
+import { APPOINTMENT_STATUS_BADGE, type Appointment } from "../data";
 import {
   canReschedule,
   CUTOFF_HOURS,
@@ -65,17 +66,27 @@ export default function AppointmentHistoryCard({
   onMedicalRecord,
 }: Props) {
   const start = startOf(appt, now);
-  const isUpcoming = appt.kind === "confirmed" || appt.kind === "followup";
-  const isCompleted = appt.kind === "completed";
-  const isCancelled = appt.kind === "cancelled";
+  const statusBadge = APPOINTMENT_STATUS_BADGE[appt.kind];
+  const isEditableScheduled =
+    appt.kind === "CONFIRMED" || appt.kind === "FOLLOWUP";
+  const hasMultipleCareSessions = (appt.careSessionsSummary?.length ?? 1) > 1;
+  const isCompleted = appt.kind === "COMPLETED";
+  const isCancelled = appt.kind === "CANCELLED";
+  const isNoShow = appt.kind === "NO_SHOW" || appt.kind === "OVERDUE";
   const isWithinCutoff = withinCutoff(appt, now);
-  const canChange = isUpcoming && canReschedule(appt, now);
-  const cancelLock = isWithinCutoff
-    ? undefined
-    : `Chỉ hủy được trước giờ khám tối thiểu ${CUTOFF_HOURS} giờ`;
-  const changeLock = !isWithinCutoff
-    ? `Chỉ đổi được trước giờ khám tối thiểu ${CUTOFF_HOURS} giờ`
-    : `Lịch này đã đổi tối đa ${MAX_RESCHEDULE} lần`;
+  const canCancel = isEditableScheduled && !hasMultipleCareSessions && isWithinCutoff;
+  const canChange =
+    isEditableScheduled && !hasMultipleCareSessions && canReschedule(appt, now);
+  const cancelLock = hasMultipleCareSessions
+    ? "Lịch hẹn có nhiều phiên khám, vui lòng liên hệ lễ tân để hủy."
+    : isWithinCutoff
+      ? undefined
+      : `Chỉ hủy được trước giờ khám tối thiểu ${CUTOFF_HOURS} giờ`;
+  const changeLock = hasMultipleCareSessions
+    ? "Lịch hẹn có nhiều phiên khám, vui lòng liên hệ lễ tân để đổi lịch."
+    : !isWithinCutoff
+      ? `Chỉ đổi được trước giờ khám tối thiểu ${CUTOFF_HOURS} giờ`
+      : `Lịch này đã đổi tối đa ${MAX_RESCHEDULE} lần`;
 
   return (
     <article className="patient-content-card rounded-2xl bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-[0_12px_30px_rgba(28,79,132,0.14)] sm:p-5">
@@ -117,6 +128,23 @@ export default function AppointmentHistoryCard({
               {appt.room}
             </p>
             <p className="mt-2 text-[10px] text-slate-400">Mã lịch: {appt.code}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${statusBadge.className}`}
+              >
+                {statusBadge.label}
+              </span>
+              {appt.isLateCheckInWindow && (
+                <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-700">
+                  Trễ hẹn - còn hạn check-in 15 phút
+                </span>
+              )}
+              {appt.queue && (
+                <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[10px] font-bold text-[#0A5A84]">
+                  {appt.queue}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -124,34 +152,34 @@ export default function AppointmentHistoryCard({
           className={
             isCompleted
               ? "flex w-full max-w-[480px] gap-2 lg:justify-start [&>button]:w-auto [&>button]:min-w-0 [&>button]:flex-1"
-              : isCancelled
-                ? "flex w-full max-w-[240px] justify-start"
-                : "grid w-full max-w-[350px] grid-cols-2 gap-2"
+              : isNoShow
+                ? "flex w-full max-w-[300px] gap-2 justify-start"
+                : isCancelled || !isEditableScheduled
+                  ? "flex w-full max-w-[240px] justify-start"
+                  : "grid w-full max-w-[350px] grid-cols-2 gap-2"
           }
         >
-          {isUpcoming && appt.kind === "confirmed" && (
+          {appt.kind === "CONFIRMED" && (
             <button
               type="button"
               onClick={() => onQr(appt)}
               className={`${BUTTON_CLASS} w-full bg-[#0A5A84] text-white hover:bg-[#08486B]`}
             >
               <QrCode className="h-3.5 w-3.5" />
-              QR Check-in
+              Mã Check-in
             </button>
           )}
-          {isUpcoming && (
-            <>
-              <button
-                type="button"
-                disabled={!canChange}
-                title={canChange ? undefined : changeLock}
-                onClick={() => onReschedule(appt)}
-                className={`${BUTTON_CLASS} w-full border border-blue-200 bg-blue-50 text-[#0A5A84] hover:bg-blue-100`}
-              >
-                <Calendar className="h-3.5 w-3.5" />
-                Đổi lịch
-              </button>
-            </>
+          {isEditableScheduled && (
+            <button
+              type="button"
+              disabled={!canChange}
+              title={canChange ? undefined : changeLock}
+              onClick={() => onReschedule(appt)}
+              className={`${BUTTON_CLASS} w-full border border-blue-200 bg-blue-50 text-[#0A5A84] hover:bg-blue-100`}
+            >
+              <Calendar className="h-3.5 w-3.5" />
+              Đổi lịch
+            </button>
           )}
           {isCompleted && appt.consultationId && (
             <>
@@ -173,6 +201,14 @@ export default function AppointmentHistoryCard({
               </button>
             </>
           )}
+          {isNoShow && (
+            <Link
+              href="/dat-lich"
+              className={`${BUTTON_CLASS} w-full bg-[#0A5A84] text-white hover:bg-[#08486B]`}
+            >
+              Đặt lịch mới
+            </Link>
+          )}
           <button
             type="button"
             onClick={() => onDetail(appt)}
@@ -181,10 +217,10 @@ export default function AppointmentHistoryCard({
             <Eye className="h-3.5 w-3.5" />
             Xem chi tiết
           </button>
-          {isUpcoming && (
+          {isEditableScheduled && (
             <button
               type="button"
-              disabled={!isWithinCutoff}
+              disabled={!canCancel}
               title={cancelLock}
               onClick={() => onCancel(appt)}
               className={`${BUTTON_CLASS} w-full bg-red-50 text-red-600 hover:bg-red-100`}
@@ -200,6 +236,12 @@ export default function AppointmentHistoryCard({
         <div className="mt-3 flex items-center gap-2 border-t border-red-100 pt-3 text-[11px] text-red-600">
           <X className="h-3.5 w-3.5" />
           Lịch hẹn đã được hủy theo yêu cầu.
+        </div>
+      )}
+      {isNoShow && (
+        <div className="mt-3 border-t border-rose-100 pt-3 text-[11px] text-rose-700">
+          Lịch hẹn đã quá thời hạn check-in 15 phút nên tự động bị bỏ qua và
+          không thể check-in lại. Nếu cần khám, vui lòng đặt lịch mới.
         </div>
       )}
     </article>

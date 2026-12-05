@@ -3,6 +3,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { getExpiredCheckInCutoff } from '../../common/utils/check-in-grace';
+import { getCurrentTime } from '../../common/utils/e2e-clock';
 import {
   AppointmentBookingSource,
   AppointmentStatus,
@@ -13,8 +15,11 @@ import type { BookAppointmentDto } from './dto/patient/book-appointment.dto';
 import type { CancelAppointmentDto } from './dto/patient/cancel-appointment.dto';
 import type { RescheduleAppointmentDto } from './dto/patient/reschedule-appointment.dto';
 import { AppointmentsRepository } from './appointments.repository';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import type { Prisma } from '../../generated/prisma/client';
+import { UserRole } from '../../generated/prisma/enums';
 
-const MIN_BOOKING_NOTICE_HOURS = 2;
 const APPOINTMENT_CHANGE_CUTOFF_HOURS = 2;
 const MAX_RESCHEDULE_COUNT = 2;
 const ACTIVE_SLOT_SESSION_STATUSES = [
@@ -30,15 +35,19 @@ const ACTIVE_SLOT_SESSION_STATUSES = [
 
 @Injectable()
 export class AppointmentsService {
-  constructor(private readonly repository: AppointmentsRepository) {}
+  constructor(
+    private readonly repository: AppointmentsRepository,
+    private readonly audit: AuditLogsService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   async book(input: BookAppointmentDto, user: CurrentUserDto) {
     const patient = await this.requirePatient(user.id);
-    const now = new Date();
+    const now = getCurrentTime();
 
     try {
-      const appointmentId = await this.repository.transaction(
-        async (client) => {
+      const appointmentId = await this.runWithSerializationRetry(() =>
+        this.repository.transaction(async (client) => {
           const slot = await this.repository.findSlotForBooking(
             input.appointmentSlotId,
             client,
@@ -77,6 +86,7 @@ export class AppointmentsService {
               bookingSource: AppointmentBookingSource.PATIENT,
               status: AppointmentStatus.CONFIRMED,
               createdBy: user.id,
+              reason: input.reason?.trim() || null,
             },
             client,
           );
@@ -90,8 +100,14 @@ export class AppointmentsService {
             client,
           );
 
+          await this.recordChange(
+            client,
+            user,
+            'APPOINTMENT_CREATE',
+            appointment.id,
+          );
           return appointment.id;
-        },
+        }),
       );
       return this.repository.findPatientAppointment(patient.id, appointmentId);
     } catch (error) {
@@ -103,11 +119,19 @@ export class AppointmentsService {
 
   async listMine(user: CurrentUserDto) {
     const patient = await this.requirePatient(user.id);
+    await this.repository.expireMissedCheckInsForPatient(
+      patient.id,
+      getExpiredCheckInCutoff(getCurrentTime()),
+    );
     return this.repository.findPatientAppointments(patient.id);
   }
 
   async getMine(id: string, user: CurrentUserDto) {
     const patient = await this.requirePatient(user.id);
+    await this.repository.expireMissedCheckInsForPatient(
+      patient.id,
+      getExpiredCheckInCutoff(getCurrentTime()),
+    );
     const appointment = await this.repository.findPatientAppointment(
       patient.id,
       id,
@@ -123,61 +147,69 @@ export class AppointmentsService {
   ) {
     const patient = await this.requirePatient(user.id);
     try {
-      return await this.repository.transaction(async (client) => {
-        const appointment = await client.appointment.findFirst({
-          where: { id, patientId: patient.id },
-          include: { careSessions: { include: { appointmentSlot: true } } },
-        });
-        if (!appointment) throw new NotFoundException('Appointment not found');
-        this.assertRescheduleableAppointment(appointment);
+      return await this.runWithSerializationRetry(() =>
+        this.repository.transaction(async (client) => {
+          const appointment = await client.appointment.findFirst({
+            where: { id, patientId: patient.id },
+            include: { careSessions: { include: { appointmentSlot: true } } },
+          });
+          if (!appointment)
+            throw new NotFoundException('Appointment not found');
+          this.assertRescheduleableAppointment(appointment);
 
-        const session = appointment.careSessions[0];
-        if (!session)
-          throw new ConflictException('Appointment session not found');
-        const newSlot = await this.repository.findSlotForBooking(
-          input.newAppointmentSlotId,
-          client,
-        );
-        if (!newSlot)
-          throw new NotFoundException('New appointment slot not found');
-        this.assertBookableSlot(newSlot, new Date());
-        await this.assertSlotOutsideLeave(
-          client,
-          newSlot.doctorSchedule.doctorId,
-          newSlot.startsAt,
-          newSlot.endsAt,
-        );
-
-        const overlapping = await client.careSession.count({
-          where: {
-            id: { not: session.id },
-            appointment: {
-              patientId: patient.id,
-              status: AppointmentStatus.CONFIRMED,
-            },
-            status: { in: [...ACTIVE_SLOT_SESSION_STATUSES] },
-            appointmentSlot: {
-              startsAt: { lt: newSlot.endsAt },
-              endsAt: { gt: newSlot.startsAt },
-            },
-          },
-        });
-        if (overlapping > 0)
-          throw new ConflictException(
-            'Patient already has an overlapping appointment',
+          const session = appointment.careSessions[0];
+          if (!session)
+            throw new ConflictException('Appointment session not found');
+          const newSlot = await this.repository.findSlotForBooking(
+            input.newAppointmentSlotId,
+            client,
+          );
+          if (!newSlot)
+            throw new NotFoundException('New appointment slot not found');
+          this.assertBookableSlot(newSlot, getCurrentTime());
+          await this.assertSlotOutsideLeave(
+            client,
+            newSlot.doctorSchedule.doctorId,
+            newSlot.startsAt,
+            newSlot.endsAt,
           );
 
-        await this.repository.updateCareSession(
-          session.id,
-          { appointmentSlotId: newSlot.id },
-          client,
-        );
-        return this.repository.updateAppointment(
-          id,
-          { rescheduleCount: { increment: 1 } },
-          client,
-        );
-      });
+          const overlapping = await client.careSession.count({
+            where: {
+              id: { not: session.id },
+              appointment: {
+                patientId: patient.id,
+                status: AppointmentStatus.CONFIRMED,
+              },
+              status: { in: [...ACTIVE_SLOT_SESSION_STATUSES] },
+              appointmentSlot: {
+                startsAt: { lt: newSlot.endsAt },
+                endsAt: { gt: newSlot.startsAt },
+              },
+            },
+          });
+          if (overlapping > 0)
+            throw new ConflictException(
+              'Patient already has an overlapping appointment',
+            );
+
+          await this.repository.updateCareSession(
+            session.id,
+            {
+              appointmentSlotId: newSlot.id,
+              specialtyId: newSlot.doctorSchedule.doctor.specialtyId,
+            },
+            client,
+          );
+          const updated = await this.repository.updateAppointment(
+            id,
+            { rescheduleCount: { increment: 1 } },
+            client,
+          );
+          await this.recordChange(client, user, 'APPOINTMENT_RESCHEDULE', id);
+          return updated;
+        }),
+      );
     } catch (error) {
       if (this.isUniqueConstraintError(error))
         throw new ConflictException(
@@ -196,15 +228,15 @@ export class AppointmentsService {
       });
       if (!appointment) throw new NotFoundException('Appointment not found');
       this.assertCancellableAppointment(appointment);
-      const cancelledAt = new Date();
+      const cancelledAt = getCurrentTime();
       await client.careSession.updateMany({
         where: {
           appointmentId: id,
-          status: { in: [...ACTIVE_SLOT_SESSION_STATUSES] },
+          status: CareSessionStatus.SCHEDULED,
         },
         data: { status: CareSessionStatus.CANCELLED },
       });
-      return this.repository.updateAppointment(
+      const updated = await this.repository.updateAppointment(
         id,
         {
           status: AppointmentStatus.CANCELLED,
@@ -214,6 +246,8 @@ export class AppointmentsService {
         },
         client,
       );
+      await this.recordChange(client, user, 'APPOINTMENT_CANCEL', id);
+      return updated;
     });
   }
 
@@ -221,6 +255,41 @@ export class AppointmentsService {
     const patient = await this.repository.findPatientByUserId(userId);
     if (!patient) throw new NotFoundException('Patient profile not found');
     return patient;
+  }
+
+  private async recordChange(
+    tx: Prisma.TransactionClient,
+    user: CurrentUserDto,
+    actionCode: string,
+    appointmentId: string,
+  ) {
+    const title = {
+      APPOINTMENT_CREATE: 'Đặt lịch thành công',
+      APPOINTMENT_RESCHEDULE: 'Lịch khám đã được thay đổi',
+      APPOINTMENT_CANCEL: 'Lịch khám đã được hủy',
+    }[actionCode]!;
+    await this.audit.record(
+      {
+        actor: {
+          type: 'USER',
+          id: user.id,
+          name: user.name,
+          role: user.role as UserRole,
+        },
+        actionCode,
+        module: 'APPOINTMENTS',
+        targetType: 'APPOINTMENT',
+        targetId: appointmentId,
+        result: 'SUCCESS',
+      },
+      tx,
+    );
+    await this.notifications.notifyAppointmentChange(
+      tx,
+      appointmentId,
+      actionCode,
+      title,
+    );
   }
 
   private async assertSlotOutsideLeave(
@@ -234,7 +303,7 @@ export class AppointmentsService {
         doctorId,
         status: { in: ['RESOLVING', 'APPROVED'] },
         startsAt: { lt: endsAt },
-        endsAt: { gt: startsAt },
+        OR: [{ endsAt: null }, { endsAt: { gt: startsAt } }],
       },
     });
     if (conflictingLeave > 0)
@@ -250,14 +319,21 @@ export class AppointmentsService {
     Awaited<ReturnType<AppointmentsRepository['findSlotForBooking']>>
   > {
     if (!slot) throw new NotFoundException('Appointment slot not found');
-    if (slot.isBlocked || slot.doctorSchedule.status !== 'PUBLISHED')
-      throw new ConflictException('Appointment slot is not available');
     if (
-      slot.startsAt.getTime() - now.getTime() <
-      MIN_BOOKING_NOTICE_HOURS * 3600000
+      slot.isBlocked ||
+      slot.doctorSchedule.status !== 'PUBLISHED' ||
+      !slot.doctorSchedule.doctor.isActive ||
+      !slot.doctorSchedule.doctor.specialty.isActive ||
+      slot.doctorSchedule.doctor.user.status !== 'ACTIVE' ||
+      slot.doctorSchedule.doctor.user.deletedAt !== null ||
+      slot.doctorSchedule.doctor.user.role?.name !== 'DOCTOR' ||
+      slot.doctorSchedule.doctor.user.role.status !== 'ACTIVE' ||
+      slot.doctorSchedule.doctor.user.role.deletedAt !== null
     )
+      throw new ConflictException('Appointment slot is not available');
+    if (slot.startsAt.getTime() <= now.getTime())
       throw new ConflictException(
-        'Appointment slot must be booked at least 2 hours in advance',
+        'Khung giờ khám đã qua hoặc đang diễn ra, vui lòng chọn khung giờ trống tiếp theo.',
       );
     if (slot.careSessions.length > 0)
       throw new ConflictException('Appointment slot is no longer available');
@@ -271,26 +347,11 @@ export class AppointmentsService {
       appointmentSlot?: { startsAt: Date } | null;
     }>;
   }) {
-    if (appointment.status !== AppointmentStatus.CONFIRMED)
-      throw new ConflictException('Appointment cannot be changed');
     if (appointment.rescheduleCount >= MAX_RESCHEDULE_COUNT)
       throw new ConflictException(
         'Appointment has reached the reschedule limit',
       );
-    const session = appointment.careSessions[0];
-    if (!session?.appointmentSlot)
-      throw new ConflictException('Appointment slot not found');
-    if (!ACTIVE_SLOT_SESSION_STATUSES.includes(session.status as never))
-      throw new ConflictException(
-        'Appointment cannot be changed in its current state',
-      );
-    if (
-      session.appointmentSlot.startsAt.getTime() - Date.now() <
-      APPOINTMENT_CHANGE_CUTOFF_HOURS * 3600000
-    )
-      throw new ConflictException(
-        'Appointment can only be changed at least 2 hours before examination',
-      );
+    this.assertChangeableAppointment(appointment, 'changed');
   }
 
   private assertCancellableAppointment(appointment: {
@@ -300,21 +361,38 @@ export class AppointmentsService {
       appointmentSlot?: { startsAt: Date } | null;
     }>;
   }) {
+    this.assertChangeableAppointment(appointment, 'cancelled');
+  }
+
+  private assertChangeableAppointment(
+    appointment: {
+      status: AppointmentStatus;
+      careSessions: Array<{
+        status: CareSessionStatus;
+        appointmentSlot?: { startsAt: Date } | null;
+      }>;
+    },
+    action: 'changed' | 'cancelled',
+  ) {
     if (appointment.status !== AppointmentStatus.CONFIRMED)
-      throw new ConflictException('Appointment cannot be cancelled');
+      throw new ConflictException(`Appointment cannot be ${action}`);
+    if (appointment.careSessions.length !== 1)
+      throw new ConflictException(
+        'Please contact reception to change an appointment with multiple care sessions',
+      );
     const session = appointment.careSessions[0];
     if (!session?.appointmentSlot)
       throw new ConflictException('Appointment slot not found');
-    if (!ACTIVE_SLOT_SESSION_STATUSES.includes(session.status as never))
+    if (session.status !== CareSessionStatus.SCHEDULED)
       throw new ConflictException(
-        'Appointment cannot be cancelled in its current state',
+        `Appointment cannot be ${action} in its current state`,
       );
     if (
-      session.appointmentSlot.startsAt.getTime() - Date.now() <
+      session.appointmentSlot.startsAt.getTime() - getCurrentTime().getTime() <
       APPOINTMENT_CHANGE_CUTOFF_HOURS * 3600000
     )
       throw new ConflictException(
-        'Appointment can only be cancelled at least 2 hours before examination',
+        `Appointment can only be ${action} at least 2 hours before examination`,
       );
   }
 
@@ -329,5 +407,21 @@ export class AppointmentsService {
     if (typeof error !== 'object' || error === null || !('code' in error))
       return false;
     return (error as { code?: unknown }).code === 'P2002';
+  }
+
+  private async runWithSerializationRetry<T>(
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await operation();
+      } catch (error) {
+        const code =
+          typeof error === 'object' && error !== null && 'code' in error
+            ? (error as { code?: unknown }).code
+            : undefined;
+        if (code !== 'P2034' || attempt >= 3) throw error;
+      }
+    }
   }
 }

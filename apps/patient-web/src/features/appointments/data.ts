@@ -1,13 +1,101 @@
 export type ApptKind =
-  | "confirmed"
-  | "followup"
-  | "pending"
-  | "waiting-payment"
-  | "completed"
-  | "incomplete"
-  | "no-show"
-  | "skipped"
-  | "cancelled";
+  | "CONFIRMED"
+  | "FOLLOWUP"
+  | "PENDING_RESOLUTION"
+  | "CHECKED_IN"
+  | "WAITING"
+  | "CALLED"
+  | "IN_CONSULTATION"
+  | "WAITING_LAB"
+  | "PAUSED"
+  | "WAITING_PAYMENT"
+  | "COMPLETED"
+  | "INCOMPLETE"
+  | "NO_SHOW"
+  | "SKIPPED"
+  | "OVERDUE"
+  | "CANCELLED";
+
+export const IN_CLINIC_APPOINTMENT_KINDS: ReadonlySet<ApptKind> = new Set([
+  "CHECKED_IN",
+  "WAITING",
+  "CALLED",
+  "IN_CONSULTATION",
+  "WAITING_LAB",
+  "PAUSED",
+  "SKIPPED",
+  "WAITING_PAYMENT",
+]);
+
+export const APPOINTMENT_STATUS_BADGE: Record<
+  ApptKind,
+  { label: string; className: string }
+> = {
+  CONFIRMED: {
+    label: "Đã xác nhận",
+    className: "bg-blue-50 text-[#0A5A84]",
+  },
+  FOLLOWUP: {
+    label: "Lịch tái khám",
+    className: "bg-blue-50 text-[#0A5A84]",
+  },
+  PENDING_RESOLUTION: {
+    label: "Chờ xử lý lịch",
+    className: "bg-amber-50 text-amber-700",
+  },
+  CHECKED_IN: {
+    label: "Đã tiếp nhận",
+    className: "bg-sky-50 text-sky-700",
+  },
+  WAITING: {
+    label: "Đang chờ khám",
+    className: "bg-sky-50 text-sky-700",
+  },
+  CALLED: {
+    label: "Đang gọi vào khám",
+    className: "bg-indigo-50 text-indigo-700",
+  },
+  IN_CONSULTATION: {
+    label: "Đang khám",
+    className: "bg-emerald-50 text-emerald-700",
+  },
+  WAITING_LAB: {
+    label: "Chờ kết quả CLS",
+    className: "bg-violet-50 text-violet-700",
+  },
+  PAUSED: {
+    label: "Tạm dừng khám",
+    className: "bg-amber-50 text-amber-700",
+  },
+  WAITING_PAYMENT: {
+    label: "Chờ thanh toán",
+    className: "bg-amber-50 text-amber-700",
+  },
+  COMPLETED: {
+    label: "Đã hoàn thành",
+    className: "bg-emerald-50 text-emerald-700",
+  },
+  INCOMPLETE: {
+    label: "Chưa hoàn tất",
+    className: "bg-slate-100 text-slate-600",
+  },
+  NO_SHOW: {
+    label: "Đã bỏ qua",
+    className: "bg-rose-50 text-rose-700",
+  },
+  SKIPPED: {
+    label: "Đã bỏ qua lượt",
+    className: "bg-slate-100 text-slate-600",
+  },
+  OVERDUE: {
+    label: "Quá giờ hẹn",
+    className: "bg-slate-100 text-slate-600",
+  },
+  CANCELLED: {
+    label: "Đã hủy",
+    className: "bg-rose-50 text-rose-600",
+  },
+};
 
 export type Appointment = {
   id?: string;
@@ -16,8 +104,8 @@ export type Appointment = {
   startsAt?: string;
   code: string;
   kind: ApptKind;
-  daysFromNow: number; // âm = đã qua
-  time: string; // "HH:mm"
+  daysFromNow: number;
+  time: string;
   bookedAt: string;
   doctor: {
     name: string;
@@ -34,17 +122,25 @@ export type Appointment = {
   note?: { label: string; text: string };
   queue?: string;
   phone: string;
-  rescheduleCount?: number; // số lần đã đổi lịch (SRS: tối đa 2 lần/lịch)
+  rescheduleCount?: number;
   consultationId?: string;
   hasReview?: boolean;
   isPaid?: boolean;
+  isLateCheckInWindow?: boolean;
+  careSessionsSummary?: Array<{
+    specialtyName: string;
+    doctorName: string;
+    room: string;
+    kind: ApptKind;
+    queue?: string;
+    consultationId?: string;
+  }>;
 };
 
-// TODO: thay bằng API lấy lịch hẹn của chính bệnh nhân đang đăng nhập (UC06)
 export const MOCK_APPOINTMENTS: Appointment[] = [
   {
     code: "MDC-2025-9930",
-    kind: "confirmed",
+    kind: "CONFIRMED",
     daysFromNow: 3,
     time: "08:30",
     bookedAt: "18/10/2026",
@@ -69,7 +165,7 @@ export const MOCK_APPOINTMENTS: Appointment[] = [
   },
   {
     code: "MDC-2025-8842",
-    kind: "followup",
+    kind: "FOLLOWUP",
     daysFromNow: 19,
     time: "14:00",
     bookedAt: "15/09/2026",
@@ -93,7 +189,7 @@ export const MOCK_APPOINTMENTS: Appointment[] = [
   },
   {
     code: "MDC-2025-5120",
-    kind: "cancelled",
+    kind: "CANCELLED",
     daysFromNow: -40,
     time: "10:30",
     bookedAt: "10/08/2026",
@@ -110,156 +206,5 @@ export const MOCK_APPOINTMENTS: Appointment[] = [
     fee: "350.000",
     feeNote: "Đã hoàn tiền",
     phone: "0912 *** 896",
-  },
-];
-
-/* ---------- Hồ sơ phiên khám đã hoàn tất (khám + xét nghiệm) ---------- */
-
-type RecordBase = {
-  id: string;
-  title: string;
-  date: string;
-  daysFromNow: number; // âm = đã qua
-  visitCode: string; // mã phiếu khám, dùng cho nút đánh giá
-  specialty: string;
-  doctor: { name: string; dept: string };
-  room: string;
-  reviewed: boolean;
-  paymentStatus: "paid" | "pending";
-};
-
-export type VisitRecord = RecordBase & {
-  type: "visit";
-  recordCode: string;
-  conclusion: string;
-  prescription?: {
-    code: string;
-    items: { no: string; name: string; qty: string; dose: string }[];
-    advice: string;
-    signature: string;
-  };
-  adherence?: string;
-};
-
-export type LabMetric = { label: string; value: string; note: string };
-
-export type LabRecord = RecordBase & {
-  type: "lab";
-  resultCode: string;
-  metrics: LabMetric[];
-  attachments: string;
-};
-
-export type MedicalRecord = VisitRecord | LabRecord;
-
-// TODO: thay bằng API lấy các phiên khám đã hoàn tất của chính bệnh nhân đang đăng nhập.
-// Đây là dữ liệu hồ sơ bệnh án nên backend phải kiểm tra quyền xem.
-export const MOCK_RECORDS: MedicalRecord[] = [
-  {
-    type: "visit",
-    id: "rec-gerd",
-    title: "Khám Viêm Loét Dạ Dày (GERD)",
-    date: "10/10/2026",
-    daysFromNow: -14,
-    visitCode: "MDC-2025-9921",
-    recordCode: "EMR-2026-89102",
-    specialty: "Khoa Nội Tiêu Hóa",
-    doctor: { name: "TS.BS Lê Quang Huy", dept: "Nội Tiêu Hóa" },
-    room: "Phòng 402, Tầng 4, Tòa nhà A (Khu Chuyên gia)",
-    reviewed: false,
-    paymentStatus: "pending",
-    conclusion:
-      "Viêm niêm mạc hang vị nhẹ, trào ngược dịch mật độ A, đáp ứng phác đồ điều trị tốt.",
-    prescription: {
-      code: "DT-1010-092",
-      items: [
-        {
-          no: "01",
-          name: "Nexium (Esomeprazole) 40mg",
-          qty: "Hộp 28 viên",
-          dose: "Liều dùng: Uống 01 viên vào buổi sáng trước bữa ăn 30 phút.",
-        },
-        {
-          no: "02",
-          name: "Gaviscon Dual Action",
-          qty: "Hộp 24 gói",
-          dose: "Liều dùng: Uống 02 gói/ngày sau ăn trưa & tối (hoặc lúc cồn cào).",
-        },
-      ],
-      advice:
-        "Tái khám sau 2 tuần. Kiêng đồ chua cay, dầu mỡ, cà phê và bia rượu.",
-      signature: "Ký số: TS.BS Lê Quang Huy (VNPT-CA)",
-    },
-    adherence: "Bệnh nhân đã tuân thủ 14/14 ngày dùng thuốc",
-  },
-  {
-    type: "visit",
-    id: "rec-7310",
-    title: "Khám Thần Kinh Sọ Não",
-    date: "04/10/2026",
-    daysFromNow: -20,
-    visitCode: "MDC-2025-7310",
-    recordCode: "EMR-2026-77310",
-    specialty: "Khoa Thần Kinh",
-    doctor: { name: "BSCKII Đỗ Viết Minh", dept: "Thần Kinh" },
-    room: "Phòng 310, Tầng 3, Tòa B",
-    reviewed: false,
-    paymentStatus: "paid",
-    conclusion:
-      "Chưa ghi nhận tổn thương thần kinh khu trú, theo dõi và tái khám khi cần.",
-  },
-  {
-    type: "lab",
-    id: "rec-checkup",
-    title: "Khám Sức Khỏe Tổng Quát & Xét Nghiệm Máu Định Kỳ",
-    date: "15/08/2026",
-    daysFromNow: -70,
-    visitCode: "MDC-2025-4412",
-    resultCode: "CLS-2026-4412",
-    specialty: "Khoa Nội Tiết",
-    doctor: { name: "BSCKII Vũ Đình Hải", dept: "Nội Tiết & Chuyển Hóa" },
-    room: "Khu Xét nghiệm, Tầng 1, Tòa B",
-    reviewed: false,
-    paymentStatus: "paid",
-    metrics: [
-      {
-        label: "Đường huyết (HbA1c)",
-        value: "5.4%",
-        note: "Bình thường (4.0 - 5.6%)",
-      },
-      {
-        label: "Cholesterol Toàn phần",
-        value: "4.8 mmol/L",
-        note: "Chỉ số an toàn",
-      },
-      {
-        label: "Men gan (AST / ALT)",
-        value: "24 / 28 U/L",
-        note: "Bình thường",
-      },
-      {
-        label: "Siêu âm ổ bụng",
-        value: "Không khối u",
-        note: "Gan nhiễm mỡ nhẹ độ 1",
-      },
-    ],
-    attachments:
-      "Đính kèm 03 tệp PDF chẩn đoán hình ảnh và xét nghiệm sinh hóa",
-  },
-  {
-    type: "visit",
-    id: "rec-6654",
-    title: "Khám Nội Tiêu Hóa",
-    date: "10/08/2026",
-    daysFromNow: -75,
-    visitCode: "MDC-2025-6654",
-    recordCode: "EMR-2026-66540",
-    specialty: "Khoa Nội Tiêu Hóa",
-    doctor: { name: "TS.BS Hoàng Thảo Chi", dept: "Nội Tiêu Hóa" },
-    room: "Phòng 401, Tầng 4, Tòa A",
-    reviewed: true,
-    paymentStatus: "paid",
-    conclusion:
-      "Rối loạn tiêu hóa chức năng, điều chỉnh chế độ ăn và theo dõi.",
   },
 ];

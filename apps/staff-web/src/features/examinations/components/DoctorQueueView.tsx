@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { startVisiblePolling } from "@/lib/visiblePolling";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { CheckCircle2, RefreshCw, Search } from "lucide-react";
@@ -26,7 +28,10 @@ import {
   getQueueSubtitle,
 } from "@/features/queues/utils";
 import { QueueActionModal } from "@/features/queues/components/modals/QueueActionModal";
-import { getExamination, openExamination } from "../services/examinationsService";
+import {
+  getExamination,
+  openExamination,
+} from "../services/examinationsService";
 
 const COLUMNS = [
   ["WAITING", "Đang chờ", "bg-warning"],
@@ -49,33 +54,38 @@ function getClinicDate(): string {
 }
 
 export function DoctorQueueView() {
+  const boardRequestId = useRef(0);
   const router = useRouter();
   const [board, setBoard] = useState<QueueBoardResponse | null>(null);
   const [search, setSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isError, setIsError] = useState(false);
-  const [serverTime, setServerTime] = useState(0);
-  const [now, setNow] = useState(0);
+  const [serverTime, setServerTime] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
   const [actionState, setActionState] = useState<{
     item: QueueItem;
     action: QueueAction;
   } | null>(null);
 
   const refreshBoard = useCallback(async (signal?: AbortSignal) => {
+    const currentRequestId = ++boardRequestId.current;
     try {
       const nextBoard = await getQueueBoard({ date: getClinicDate() }, signal);
+      if (signal?.aborted || currentRequestId !== boardRequestId.current)
+        return;
       setBoard(nextBoard);
       setServerTime(Date.now());
       setIsError(false);
     } catch (error) {
-      if (signal?.aborted) return;
+      if (signal?.aborted || currentRequestId !== boardRequestId.current)
+        return;
       setIsError(true);
       toast.error(
         getQueueErrorMessage(error, QUEUE_ERROR_MESSAGES.LOAD_FAILED),
       );
     } finally {
-      if (!signal?.aborted) {
+      if (!signal?.aborted && currentRequestId === boardRequestId.current) {
         setIsLoading(false);
         setIsRefreshing(false);
       }
@@ -83,26 +93,12 @@ export function DoctorQueueView() {
   }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    let isVisible = !document.hidden;
-    const updateVisibility = () => {
-      isVisible = !document.hidden;
-    };
-    document.addEventListener("visibilitychange", updateVisibility);
-    const initialLoad = window.setTimeout(
-      () => void refreshBoard(controller.signal),
-      0,
-    );
-    const interval = window.setInterval(() => {
-      if (isVisible && !actionState) void refreshBoard(controller.signal);
-    }, QUEUE_POLL_INTERVAL_MS);
+    const stop = startVisiblePolling(refreshBoard, QUEUE_POLL_INTERVAL_MS);
     return () => {
-      controller.abort();
-      window.clearTimeout(initialLoad);
-      window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", updateVisibility);
+      stop();
+      boardRequestId.current += 1;
     };
-  }, [actionState, refreshBoard]);
+  }, [refreshBoard]);
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 1000);
@@ -121,13 +117,15 @@ export function DoctorQueueView() {
 
   const getSecondsToSkip = (item: QueueItem): number => {
     if (item.status !== "CALLED") return 0;
-    return Math.max(
-      0,
-      item.skipAllowedInSeconds - Math.floor((now - serverTime) / 1000),
-    );
+    const elapsed = Math.max(0, Math.floor((now - serverTime) / 1000));
+    return Math.max(0, item.skipAllowedInSeconds - elapsed);
   };
 
   const handleAction = (item: QueueItem, action: QueueAction) => {
+    const canSkipNow =
+      item.canAct &&
+      (item.canSkip ||
+        (item.skipAllowedInSeconds > 0 && getSecondsToSkip(item) === 0));
     const canAction =
       action === "CALL"
         ? item.canCall
@@ -136,7 +134,7 @@ export function DoctorQueueView() {
           : action === "COMPLETE"
             ? item.canComplete
             : action === "SKIP"
-              ? item.canSkip
+              ? canSkipNow
               : item.canRestore;
     if (!canAction) {
       const reason =
@@ -287,8 +285,10 @@ export function DoctorQueueView() {
                                     : action === "COMPLETE"
                                       ? !item.canComplete
                                       : action === "SKIP"
-                                        ? !item.canSkip ||
-                                          getSecondsToSkip(item) > 0
+                                        ? !item.canAct ||
+                                          getSecondsToSkip(item) > 0 ||
+                                          (!item.canSkip &&
+                                            item.skipAllowedInSeconds === 0)
                                         : !item.canRestore;
                               return (
                                 <Button
@@ -358,21 +358,26 @@ export function DoctorQueueView() {
         <QueueActionModal
           item={actionState.item}
           action={actionState.action}
+          secondsToSkip={getSecondsToSkip(actionState.item)}
           onClose={() => setActionState(null)}
           onRefresh={() => refreshBoard()}
           onStart={async (queueItem) => {
             const latest = await getExamination(queueItem.careSessionId);
-            if (!latest.updatedAt) throw new Error("Không có phiên bản mới nhất của lượt khám");
+            if (!latest.updatedAt)
+              throw new Error("Không có phiên bản mới nhất của lượt khám");
             await openExamination(queueItem.careSessionId, latest.updatedAt);
             const nextBoard = await getQueueBoard({ date: getClinicDate() });
             return { board: nextBoard };
           }}
           onSuccess={(response) => {
+            boardRequestId.current += 1;
             setBoard(response.board);
+            setIsRefreshing(false);
+            setIsLoading(false);
             setServerTime(Date.now());
             if (actionState.action === "START") {
               router.push(
-                `/examinations?visit=${actionState.item.appointmentCode}`,
+                `/examinations?visit=${actionState.item.careSessionId}`,
               );
             }
           }}

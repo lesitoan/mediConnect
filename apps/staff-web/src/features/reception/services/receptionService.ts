@@ -216,26 +216,37 @@ export async function findNearestWalkInDate(
   date: string,
   specialtyId: string,
   doctorId: string,
-  maximumDays = 31,
+  maximumDays = 30,
 ): Promise<string | null> {
   const start = new Date(`${date}T00:00:00+07:00`);
-  for (let offset = 0; offset <= maximumDays; offset += 1) {
-    const candidate = new Date(start);
-    candidate.setDate(candidate.getDate() + offset);
-    const candidateDate = new Intl.DateTimeFormat("en-CA", {
+  const end = new Date(
+    start.getTime() + Math.min(maximumDays, 30) * 86_400_000,
+  );
+  const formatClinicDate = (value: Date) =>
+    new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Ho_Chi_Minh",
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
-    }).format(candidate);
-    const slots = await listWalkInSlots(
-      candidateDate,
-      specialtyId,
-      doctorId,
-    );
-    if (slots.length > 0) return candidateDate;
+    }).format(value);
+  try {
+    const response = await axiosClient.get<
+      ApiSuccess<{ items: WalkInSlot[] }>
+    >("/reception/walk-in/slots", {
+      params: {
+        dateFrom: date,
+        dateTo: formatClinicDate(end),
+        specialtyId,
+        doctorId,
+        page: 1,
+        limit: 1,
+      },
+    });
+    const first = unwrap(response).items[0];
+    return first ? formatClinicDate(new Date(first.startsAt)) : null;
+  } catch (error) {
+    throw getReceptionError(error);
   }
-  return null;
 }
 
 export async function createReceptionWalkIn(

@@ -23,9 +23,7 @@ const STAFF_PATHS: Record<StaffRole, string[]> = {
     "/reception",
     "/queues",
     "/schedules/calendar",
-    "/exceptions",
     "/invoices",
-    "/diagnostic-results",
   ],
 };
 

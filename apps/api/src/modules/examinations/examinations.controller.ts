@@ -1,3 +1,5 @@
+import { AuthPermission } from '../authentication/decorators/auth-permission.decorator';
+import { PermissionEnum } from '../authentication/constants/permissions.constant';
 import {
   Body,
   Controller,
@@ -33,6 +35,7 @@ export class ExaminationsController {
 
   @Get()
   @ApiOperation({ summary: 'Lấy danh sách phiên khám của bác sĩ' })
+  @AuthPermission(PermissionEnum.CONSULTATIONS_READ)
   async list(
     @Query('date') date: string | undefined,
     @CurrentUser() user: CurrentUserDto,
@@ -42,7 +45,16 @@ export class ExaminationsController {
     );
   }
 
+  @Get('prescription-options')
+  @AuthPermission(PermissionEnum.CONSULTATIONS_READ)
+  async prescriptionOptions(@CurrentUser() user: CurrentUserDto) {
+    return new HttpResponseBodySuccessDto(
+      await this.examinations.prescriptionOptions(user),
+    );
+  }
+
   @Get(':careSessionId')
+  @AuthPermission(PermissionEnum.CONSULTATIONS_READ)
   async get(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -58,6 +70,7 @@ export class ExaminationsController {
     summary:
       'Xem các phiên khám trước của cùng bệnh nhân trong phạm vi được phép',
   })
+  @AuthPermission(PermissionEnum.MEDICAL_RECORDS_READ)
   async history(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -70,6 +83,7 @@ export class ExaminationsController {
 
   @Post(':careSessionId/open')
   @ApiOperation({ summary: 'Mở phiên khám đã được gọi' })
+  @AuthPermission(PermissionEnum.CONSULTATIONS_WRITE)
   async open(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -83,6 +97,7 @@ export class ExaminationsController {
 
   @Post(':careSessionId/pause')
   @ApiOperation({ summary: 'Tạm dừng khẩn cấp phiên khám' })
+  @AuthPermission(PermissionEnum.CONSULTATIONS_WRITE)
   async pause(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -96,6 +111,7 @@ export class ExaminationsController {
 
   @Post(':careSessionId/resume')
   @ApiOperation({ summary: 'Tiếp tục phiên khám đã tạm dừng' })
+  @AuthPermission(PermissionEnum.CONSULTATIONS_WRITE)
   async resume(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -111,6 +127,7 @@ export class ExaminationsController {
   @ApiOperation({
     summary: 'Đánh dấu phiên khám chưa hoàn chỉnh và khóa nội dung',
   })
+  @AuthPermission(PermissionEnum.CONSULTATIONS_WRITE)
   async incomplete(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -124,6 +141,7 @@ export class ExaminationsController {
 
   @Post(':careSessionId/medical-records/:recordId/confirm')
   @ApiOperation({ summary: 'Xác nhận tiền sử hoặc dị ứng trong phiên khám' })
+  @AuthPermission(PermissionEnum.MEDICAL_RECORDS_CONFIRM)
   async confirmMedicalRecord(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -143,6 +161,7 @@ export class ExaminationsController {
 
   @Patch(':careSessionId')
   @ApiOperation({ summary: 'Cập nhật nội dung phiên khám và chẩn đoán' })
+  @AuthPermission(PermissionEnum.CONSULTATIONS_WRITE)
   async update(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -156,6 +175,7 @@ export class ExaminationsController {
 
   @Post(':careSessionId/lab-results')
   @ApiOperation({ summary: 'Ghi kết quả cận lâm sàng' })
+  @AuthPermission(PermissionEnum.DIAGNOSTIC_RESULTS_WRITE)
   async recordLabResult(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,
@@ -169,6 +189,7 @@ export class ExaminationsController {
 
   @Post(':careSessionId/referrals')
   @ApiOperation({ summary: 'Tạo yêu cầu chuyển chuyên khoa chưa có khung giờ' })
+  @AuthPermission(PermissionEnum.REFERRALS_WRITE)
   async createReferral(
     @Param('careSessionId', new ParseUUIDPipe({ version: '4' }))
     careSessionId: string,

@@ -9,6 +9,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
   ValidateIf,
   ValidateNested,
@@ -81,6 +82,11 @@ export class LabOrderDto {
 }
 
 export class HistoryConditionDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID('4')
+  id?: string;
+
   @IsString()
   @MaxLength(255)
   name!: string;

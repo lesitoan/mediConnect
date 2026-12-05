@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { getPatientProfile } from "@/features/profiles/services/patientProfileService";
 import { getCurrentUser } from "./services/authService";
 import {
   AUTH_SESSION_EVENT,
@@ -16,13 +17,48 @@ export type SessionUser = {
 
 const LOADING = "__loading__";
 let hydrationPromise: Promise<void> | null = null;
+let sessionMutationVersion = 0;
+
+function readStoredSession(): SessionUser | null {
+  if (typeof window === "undefined") return null;
+  const raw = localStorage.getItem(AUTH_SESSION_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as SessionUser;
+  } catch {
+    return null;
+  }
+}
 
 export function saveSession(user: SessionUser) {
-  saveStoredSession(user);
+  sessionMutationVersion += 1;
+  const version = sessionMutationVersion;
+  const existing = readStoredSession();
+  const nextUser: SessionUser = {
+    fullName: user.fullName,
+    pid: user.pid ?? (existing?.fullName === user.fullName ? existing.pid : undefined),
+  };
+  saveStoredSession(nextUser);
+  if (!nextUser.pid) {
+    hydratePatientPid(nextUser.fullName, version);
+  }
 }
 
 export function clearSession() {
+  sessionMutationVersion += 1;
   clearStoredSession();
+}
+
+function hydratePatientPid(fullName: string, version: number) {
+  void getPatientProfile()
+    .then((profile) => {
+      if (sessionMutationVersion !== version) return;
+      saveStoredSession({
+        fullName: profile.fullName || fullName,
+        pid: profile.patientCode,
+      });
+    })
+    .catch(() => undefined);
 }
 
 function subscribe(cb: () => void) {
@@ -44,9 +80,25 @@ export function useAuth() {
 
   useEffect(() => {
     if (!hydrationPromise) {
+      const startVersion = sessionMutationVersion;
       hydrationPromise = getCurrentUser()
-        .then((user) => saveSession({ fullName: user.name }))
-        .catch(() => clearSession());
+        .then((user) => {
+          if (sessionMutationVersion !== startVersion) return;
+          if (user.role === "PATIENT") {
+            const existing = readStoredSession();
+            saveStoredSession({
+              fullName: user.name,
+              pid: existing?.fullName === user.name ? existing.pid : undefined,
+            });
+            hydratePatientPid(user.name, startVersion);
+          } else {
+            clearStoredSession();
+          }
+        })
+        .catch(() => {
+          if (sessionMutationVersion !== startVersion) return;
+          clearStoredSession();
+        });
     }
 
     void hydrationPromise.finally(() => setIsHydrated(true));

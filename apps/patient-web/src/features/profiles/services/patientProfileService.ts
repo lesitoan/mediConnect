@@ -74,14 +74,21 @@ async function request<T>(
     );
   }
 
-  const payload = (await response.json()) as ApiResponse<T>;
+  let payload: ApiResponse<T> | null = null;
+  try {
+    payload = (await response.json()) as ApiResponse<T>;
+  } catch {
+    payload = null;
+  }
   if (!response.ok) {
-    const message = Array.isArray(payload.message)
-      ? payload.message.join(", ")
-      : payload.message || "Không thể kết nối đến hệ thống";
+    const message = payload?.message
+      ? Array.isArray(payload.message)
+        ? payload.message.join(", ")
+        : payload.message
+      : "Không thể kết nối đến hệ thống";
     throw new PatientProfileApiError(message, response.status);
   }
-  if (!payload.success) {
+  if (!payload || !payload.success) {
     throw new Error("API không xác nhận yêu cầu tải hồ sơ thành công.");
   }
   return payload;
@@ -136,6 +143,44 @@ export async function createPatientAllergy(input: {
   return response.data;
 }
 
+export type ContactChangeChallenge = {
+  challengeId: string;
+  channel: "EMAIL" | "PHONE";
+  expiresInSeconds: number;
+  resendAvailableInSeconds: number;
+  maskedDestination?: string;
+  developmentCode?: string;
+};
+
+export async function requestContactChange(input: {
+  currentPassword: string;
+  email?: string;
+  phone?: string;
+}) {
+  const response = await request<ContactChangeChallenge>(
+    "/me/contact-change/request",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+  return response.data;
+}
+
+export async function confirmContactChange(input: {
+  challengeId: string;
+  otp: string;
+}) {
+  const response = await request<{ message?: string }>(
+    "/me/contact-change/confirm",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+  return response.data;
+}
+
 export async function updatePatientProfile(form: IdentityForm) {
   const response = await request<{ patientProfile?: PatientProfile }>("/me", {
     method: "PATCH",
@@ -144,6 +189,8 @@ export async function updatePatientProfile(form: IdentityForm) {
       dateOfBirth: form.dateOfBirth || null,
       gender: form.gender || null,
       address: form.address.trim() || null,
+      emergencyContactName: form.emergencyContactName.trim() || null,
+      emergencyContactPhone: form.emergencyContactPhone.trim() || null,
     }),
   });
   if (!response.data.patientProfile) {

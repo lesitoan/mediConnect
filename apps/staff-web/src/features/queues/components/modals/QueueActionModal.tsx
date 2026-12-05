@@ -29,6 +29,7 @@ import { getQueueErrorMessage } from "../../utils";
 interface QueueActionModalProps {
   item: QueueItem;
   action: QueueAction;
+  secondsToSkip?: number;
   onClose: () => void;
   onRefresh: () => Promise<void>;
   onSuccess: (response: QueueActionResponse) => void;
@@ -46,6 +47,7 @@ const ACTION_REQUESTS = {
 export function QueueActionModal({
   item,
   action,
+  secondsToSkip,
   onClose,
   onRefresh,
   onSuccess,
@@ -54,11 +56,17 @@ export function QueueActionModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitRef = useRef(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const isSkipBlocked =
+    secondsToSkip !== undefined
+      ? !item.canAct ||
+      secondsToSkip > 0 ||
+      (!item.canSkip && item.skipAllowedInSeconds === 0)
+      : !item.canSkip;
   const isActionDisabled =
     (action === "CALL" && !item.canCall) ||
     (action === "START" && !item.canStart) ||
     (action === "COMPLETE" && !item.canComplete) ||
-    (action === "SKIP" && !item.canSkip) ||
+    (action === "SKIP" && isSkipBlocked) ||
     (action === "RESTORE" && !item.canRestore);
 
   const handleConfirm = async () => {
@@ -144,7 +152,9 @@ export function QueueActionModal({
                   : action === "COMPLETE"
                     ? item.cannotCompleteReason
                     : action === "SKIP"
-                      ? item.cannotSkipReason
+                      ? secondsToSkip && secondsToSkip > 0
+                        ? `Bệnh nhân vừa được gọi, còn ${secondsToSkip} giây nữa mới được bỏ qua.`
+                        : item.cannotSkipReason
                       : item.cannotRestoreReason}
             </p>
           )}

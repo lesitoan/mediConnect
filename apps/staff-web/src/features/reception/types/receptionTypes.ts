@@ -1,13 +1,15 @@
 export type ReceptionAppointmentStatus =
   | "WAITING_CHECKIN"
   | "LATE"
-  | "CHECKED_IN";
+  | "CHECKED_IN"
+  | "NO_SHOW";
 
 export type ReceptionFilterTab =
   | "ALL"
   | "WAITING_CHECKIN"
   | "LATE"
-  | "CHECKED_IN";
+  | "CHECKED_IN"
+  | "NO_SHOW";
 
 export interface ReceptionFilterValues {
   tab: ReceptionFilterTab;
@@ -29,7 +31,7 @@ export interface PatientAppointment {
   startsAt?: string;
   endsAt?: string;
   doctorName: string;
-  doctorDegree: string;
+  doctorTitle: string;
   room: string;
   specialtyId?: string;
   specialtyName: string;
@@ -169,4 +171,5 @@ export interface ReceptionStats {
   upcoming: number;
   late: number;
   checkedIn: number;
+  noShow?: number;
 }

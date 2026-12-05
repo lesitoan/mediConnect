@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
@@ -13,8 +14,16 @@ import {
   Ticket,
   X,
 } from "@/components/layout/icons";
-import type { Appointment } from "../data";
 import {
+  formatClinicDateKey,
+  formatClinicTime,
+  formatClinicWeekdayShort,
+  getClinicDateParts,
+  hasRemainingBookableSlotsToday,
+} from "@/lib/date/clinicDate";
+import { APPOINTMENT_STATUS_BADGE, type Appointment } from "../data";
+import {
+  ApiRequestError,
   getAppointmentAvailability,
   type AvailabilitySlot,
 } from "../services/appointmentsService";
@@ -103,21 +112,6 @@ const btnPrimary =
 
 /* ---------- 1. Chi tiết lịch hẹn ---------- */
 
-const KIND_LABEL = {
-  confirmed: { text: "Đã xác nhận", cls: "bg-emerald-50 text-emerald-700" },
-  followup: { text: "Lịch tái khám", cls: "bg-blue-50 text-[#0A5A84]" },
-  pending: { text: "Đang xử lý", cls: "bg-amber-50 text-amber-700" },
-  "waiting-payment": {
-    text: "Chờ thanh toán",
-    cls: "bg-amber-50 text-amber-700",
-  },
-  completed: { text: "Đã hoàn tất", cls: "bg-slate-100 text-slate-600" },
-  incomplete: { text: "Chưa hoàn tất", cls: "bg-slate-100 text-slate-600" },
-  "no-show": { text: "Không đến khám", cls: "bg-amber-50 text-amber-700" },
-  skipped: { text: "Đã bỏ qua", cls: "bg-slate-100 text-slate-600" },
-  cancelled: { text: "Đã hủy", cls: "bg-red-50 text-red-600" },
-} as const;
-
 function InfoRow({
   icon,
   label,
@@ -146,14 +140,24 @@ export function DetailModal({
   appt,
   now,
   onClose,
+  onOpenMedicalRecord,
 }: {
   appt: Appointment;
   now: Date;
   onClose: () => void;
+  onOpenMedicalRecord?: (consultationId: string) => void;
 }) {
   const start = startOf(appt, now);
-  const kind = KIND_LABEL[appt.kind];
+  const statusBadge = APPOINTMENT_STATUS_BADGE[appt.kind];
   const changes = appt.rescheduleCount ?? 0;
+  const isEditableScheduled =
+    appt.kind === "CONFIRMED" || appt.kind === "FOLLOWUP";
+  const isNoShow = appt.kind === "NO_SHOW" || appt.kind === "OVERDUE";
+  const consultationId = appt.consultationId;
+  const canViewMedicalRecord =
+    appt.kind === "COMPLETED" &&
+    Boolean(consultationId) &&
+    Boolean(onOpenMedicalRecord);
 
   return (
     <Modal
@@ -162,18 +166,37 @@ export function DetailModal({
       subtitle={`Mã phiếu #${appt.code} • Ngày đặt ${appt.bookedAt}`}
       onClose={onClose}
       footer={
-        <button type="button" onClick={onClose} className={btnPrimary}>
-          Đóng
-        </button>
+        <>
+          {canViewMedicalRecord && consultationId && onOpenMedicalRecord && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenMedicalRecord(consultationId);
+              }}
+              className={btnGhost}
+            >
+              Xem hồ sơ bệnh án
+            </button>
+          )}
+          {isNoShow && (
+            <Link href="/dat-lich" onClick={onClose} className={btnGhost}>
+              Đặt lịch mới
+            </Link>
+          )}
+          <button type="button" onClick={onClose} className={btnPrimary}>
+            Đóng
+          </button>
+        </>
       }
     >
       <div className="flex items-center justify-between gap-3">
         <span
-          className={`rounded-md px-2.5 py-1 text-[11px] font-bold ${kind.cls}`}
+          className={`rounded-md px-2.5 py-1 text-[11px] font-bold ${statusBadge.className}`}
         >
-          {kind.text}
+          {statusBadge.label}
         </span>
-        {appt.queue && appt.kind === "confirmed" && (
+        {appt.queue && (
           <span className="flex items-center gap-1.5 rounded-md border border-blue-100 bg-blue-50/70 px-2.5 py-1 text-[11px] font-bold text-[#0A5A84]">
             <Ticket className="h-3.5 w-3.5" />
             {appt.queue}
@@ -221,7 +244,7 @@ export function DetailModal({
         >
           {appt.phone}
         </InfoRow>
-        {(appt.kind === "confirmed" || appt.kind === "followup") && (
+        {isEditableScheduled && (
           <InfoRow
             icon={<Calendar className="h-4 w-4" />}
             label="Số lần đã đổi lịch"
@@ -230,6 +253,57 @@ export function DetailModal({
           </InfoRow>
         )}
       </div>
+
+      {appt.careSessionsSummary && appt.careSessionsSummary.length > 1 && (
+        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          <p className="text-[11px] font-bold uppercase text-slate-600">
+            Các phiên khám trong lịch hẹn ({appt.careSessionsSummary.length})
+          </p>
+          <div className="mt-2.5 space-y-2">
+            {appt.careSessionsSummary.map((sessionItem, index) => {
+              const sessionBadge = APPOINTMENT_STATUS_BADGE[sessionItem.kind];
+              const sessionConsultationId = sessionItem.consultationId;
+              return (
+                <div
+                  key={`${sessionItem.specialtyName}-${index}`}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs"
+                >
+                  <div>
+                    <p className="font-bold text-slate-800">
+                      {sessionItem.specialtyName} · {sessionItem.doctorName}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      {sessionItem.room}
+                      {sessionItem.queue ? ` · ${sessionItem.queue}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${sessionBadge.className}`}
+                    >
+                      {sessionBadge.label}
+                    </span>
+                    {sessionItem.kind === "COMPLETED" &&
+                      sessionConsultationId &&
+                      onOpenMedicalRecord && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenMedicalRecord(sessionConsultationId);
+                          }}
+                          className="text-[11px] font-bold text-[#0A5A84] hover:underline"
+                        >
+                          Hồ sơ
+                        </button>
+                      )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {appt.note && (
         <p className="mt-4 flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-3 text-xs text-slate-700">
@@ -240,7 +314,15 @@ export function DetailModal({
         </p>
       )}
 
-      {(appt.kind === "confirmed" || appt.kind === "followup") && (
+      {isNoShow && (
+        <p className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-relaxed text-rose-700">
+          Lịch hẹn đã quá thời hạn check-in 15 phút kể từ giờ hẹn nên tự động
+          chuyển sang trạng thái bị bỏ qua và không thể check-in lại. Nếu bạn
+          vẫn cần khám, vui lòng đặt lịch hẹn mới.
+        </p>
+      )}
+
+      {isEditableScheduled && (
         <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
           Chính sách: đổi hoặc hủy lịch tối thiểu {CUTOFF_HOURS} giờ trước giờ
           khám; mỗi lịch đổi tối đa {MAX_RESCHEDULE} lần; hủy muộn không được
@@ -249,44 +331,6 @@ export function DetailModal({
       )}
     </Modal>
   );
-}
-
-/* ---------- 2. Mã QR check-in ---------- */
-
-/**
- * Ma trận QR GIẢ LẬP (chỉ để dựng giao diện, KHÔNG quét được).
- * TODO: thay bằng mã QR thật do backend tạo cho phiếu khám (chứa mã phiếu/token check-in).
- */
-function fakeQr(seed: string, n = 25): boolean[][] {
-  let h = 2166136261;
-  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
-  const rnd = () => {
-    h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0;
-    h = Math.imul(h ^ (h >>> 13), 3266489909) >>> 0;
-    h ^= h >>> 16;
-    return (h >>> 0) / 4294967296;
-  };
-  const grid = Array.from({ length: n }, () =>
-    Array.from({ length: n }, () => rnd() > 0.5),
-  );
-
-  const finder = (ox: number, oy: number) => {
-    for (let y = -1; y <= 7; y++) {
-      for (let x = -1; x <= 7; x++) {
-        const gx = ox + x;
-        const gy = oy + y;
-        if (gx < 0 || gy < 0 || gx >= n || gy >= n) continue;
-        const edge = x === -1 || y === -1 || x === 7 || y === 7;
-        const ring = x === 0 || y === 0 || x === 6 || y === 6;
-        const core = x >= 2 && x <= 4 && y >= 2 && y <= 4;
-        grid[gy][gx] = edge ? false : ring || core;
-      }
-    }
-  };
-  finder(0, 0);
-  finder(n - 7, 0);
-  finder(0, n - 7);
-  return grid;
 }
 
 export function QrModal({
@@ -299,14 +343,22 @@ export function QrModal({
   onClose: () => void;
 }) {
   const start = startOf(appt, now);
-  const grid = useMemo(() => fakeQr(appt.code), [appt.code]);
-  const n = grid.length;
-  const quiet = 2;
+  const [isCopied, setIsCopied] = useState(false);
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(appt.code);
+      setIsCopied(true);
+      setTimeout(() => setIsCopied(false), 2000);
+    } catch {
+      setIsCopied(false);
+    }
+  };
 
   return (
     <Modal
-      title="Mã QR Check-in"
-      subtitle="Dùng khi đến phòng khám để tiếp đón nhanh"
+      title="Phiếu Check-in tại quầy"
+      subtitle="Xuất trình mã phiếu này cho lễ tân khi đến phòng khám"
       onClose={onClose}
       footer={
         <button type="button" onClick={onClose} className={btnPrimary}>
@@ -314,38 +366,20 @@ export function QrModal({
         </button>
       }
     >
-      <div className="text-center">
-        <div className="mx-auto inline-block rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <svg
-            viewBox={`0 0 ${n + quiet * 2} ${n + quiet * 2}`}
-            className="h-52 w-52"
-            shapeRendering="crispEdges"
-            role="img"
-            aria-label={`Mã QR check-in phiếu ${appt.code}`}
-          >
-            <rect width="100%" height="100%" fill="#fff" />
-            {grid.map((row, y) =>
-              row.map((on, x) =>
-                on ? (
-                  <rect
-                    key={`${x}-${y}`}
-                    x={x + quiet}
-                    y={y + quiet}
-                    width="1"
-                    height="1"
-                    fill="#0f172a"
-                  />
-                ) : null,
-              ),
-            )}
-          </svg>
-        </div>
-        <p className="mt-3 text-base font-extrabold text-slate-900">
+      <div className="rounded-2xl border border-blue-100 bg-blue-50/70 p-6 text-center">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-[#0A5A84]">
+          Mã phiếu đặt lịch
+        </p>
+        <p className="mt-2 select-all text-2xl font-extrabold tracking-wide text-slate-900">
           #{appt.code}
         </p>
-        <p className="mt-0.5 text-[11px] font-bold text-amber-600">
-          Mã minh họa giao diện, chưa dùng để quét thật
-        </p>
+        <button
+          type="button"
+          onClick={() => void handleCopyCode()}
+          className="mt-4 rounded-full border border-[#0A5A84] bg-white px-4 py-1.5 text-xs font-bold text-[#0A5A84] transition hover:bg-blue-50"
+        >
+          {isCopied ? "Đã sao chép mã phiếu" : "Sao chép mã phiếu"}
+        </button>
       </div>
 
       <dl className="mt-4 space-y-2 rounded-xl border border-blue-100 bg-blue-50/70 p-4 text-xs">
@@ -369,8 +403,9 @@ export function QrModal({
 
       <p className="mt-3 flex items-start gap-2 text-[11px] leading-relaxed text-slate-500">
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2B6CB0]" />
-        Vui lòng có mặt trước giờ hẹn 15 phút và đưa mã này cho lễ tân để
-        check-in. Mang theo CCCD gắn chip và thẻ BHYT (nếu có).
+        Vui lòng có mặt đúng giờ hẹn để làm thủ tục check-in tại quầy (trễ nhất
+        15 phút kể từ giờ hẹn; quá hạn lịch sẽ tự động bị bỏ qua). Mang theo
+        CCCD gắn chip và thẻ BHYT (nếu có).
       </p>
     </Modal>
   );
@@ -379,19 +414,6 @@ export function QrModal({
 /* ---------- 3. Đổi lịch ---------- */
 
 const DAYS_AHEAD = 10;
-
-function buildDays(now: Date) {
-  const out: Date[] = [];
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  while (out.length < DAYS_AHEAD) {
-    if (d.getDay() !== 0 && d.getDay() !== 6) out.push(new Date(d));
-    d.setDate(d.getDate() + 1);
-  }
-  return out;
-}
-
-const toDateQuery = (date: Date) =>
-  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 
 export function RescheduleModal({
   appt,
@@ -405,42 +427,84 @@ export function RescheduleModal({
   onConfirm: (newAppointmentSlotId: string) => Promise<void>;
 }) {
   const current = startOf(appt, now);
-  const days = useMemo(() => buildDays(now), [now]);
+  const bookableDaysSeed = `${formatClinicDateKey(now)}:${hasRemainingBookableSlotsToday(now) ? "TODAY" : "TOMORROW"}`;
+  const days = useMemo(() => {
+    const [datePart, mode] = bookableDaysSeed.split(":");
+    const baseUtcMs =
+      new Date(`${datePart}T00:00:00+07:00`).getTime() +
+      (mode === "TOMORROW" ? 86_400_000 : 0);
+    return Array.from(
+      { length: DAYS_AHEAD },
+      (_, index) => new Date(baseUtcMs + index * 86_400_000),
+    );
+  }, [bookableDaysSeed]);
   const [dayIndex, setDayIndex] = useState(0);
   const [availableSlots, setAvailableSlots] = useState<AvailabilitySlot[]>([]);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [isLoadingSlots, setIsLoadingSlots] = useState(true);
   const [availabilityError, setAvailabilityError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const day = days[dayIndex];
+  const day = days[dayIndex] ?? days[0];
   const used = appt.rescheduleCount ?? 0;
-  const dayQuery = toDateQuery(day);
+  const dayQuery = formatClinicDateKey(day);
   const selectedSlot = availableSlots.find(
     (availableSlot) => availableSlot.id === selectedSlotId,
   );
   const newStart = selectedSlot ? new Date(selectedSlot.startsAt) : null;
 
   useEffect(() => {
+    if (!appt.doctorId) {
+      queueMicrotask(() => {
+        setAvailableSlots([]);
+        setSelectedSlotId(null);
+        setAvailabilityError(
+          "Không xác định được bác sĩ của lịch hẹn. Vui lòng liên hệ lễ tân để đổi lịch.",
+        );
+        setIsLoadingSlots(false);
+      });
+      return;
+    }
+
     let isCurrent = true;
-    getAppointmentAvailability(dayQuery, appt.doctorId)
+    const controller = new AbortController();
+    queueMicrotask(() => {
+      if (!isCurrent) return;
+      setIsLoadingSlots(true);
+      setAvailabilityError("");
+      setSelectedSlotId(null);
+    });
+
+    getAppointmentAvailability(
+      dayQuery,
+      appt.doctorId,
+      undefined,
+      controller.signal,
+    )
       .then((slots) => {
-        if (isCurrent) {
-          setAvailableSlots(
-            slots.filter(
-              (slot) =>
-                slot.doctor.id === appt.doctorId &&
-                slot.id !== appt.appointmentSlotId,
-            ),
-          );
-        }
+        if (!isCurrent) return;
+        const currentMs = Date.now();
+        setAvailableSlots(
+          slots.filter((slot) => {
+            const startsAtMs = new Date(slot.startsAt).getTime();
+            const endsAtMs = new Date(slot.endsAt).getTime();
+            return (
+              slot.doctor.id === appt.doctorId &&
+              slot.id !== appt.appointmentSlotId &&
+              startsAtMs > currentMs &&
+              endsAtMs - startsAtMs === 30 * 60_000
+            );
+          }),
+        );
       })
-      .catch((availabilityError: unknown) => {
-        if (isCurrent) {
+      .catch((fetchError: unknown) => {
+        if (isCurrent && !controller.signal.aborted) {
+          setAvailableSlots([]);
           setAvailabilityError(
-            availabilityError instanceof Error
-              ? availabilityError.message
+            fetchError instanceof Error
+              ? fetchError.message
               : "Không thể tải khung giờ trống.",
           );
         }
@@ -450,16 +514,21 @@ export function RescheduleModal({
       });
     return () => {
       isCurrent = false;
+      controller.abort();
     };
-  }, [dayQuery, appt.doctorId, appt.appointmentSlotId]);
+  }, [dayQuery, appt.doctorId, appt.appointmentSlotId, reloadKey]);
 
   const submit = async () => {
-    if (!selectedSlotId || !newStart || saving) return;
+    if (!selectedSlot || !newStart || saving) return;
     setSaving(true);
     setError("");
     try {
-      await onConfirm(selectedSlotId);
+      await onConfirm(selectedSlot.id);
     } catch (submitError: unknown) {
+      if (submitError instanceof ApiRequestError && submitError.status === 409) {
+        setSelectedSlotId(null);
+        setReloadKey((key) => key + 1);
+      }
       setError(
         submitError instanceof Error
           ? submitError.message
@@ -487,7 +556,7 @@ export function RescheduleModal({
           </button>
           <button
             type="button"
-            disabled={!selectedSlotId || saving}
+            disabled={!selectedSlot || saving}
             onClick={submit}
             className={btnPrimary}
           >
@@ -551,15 +620,15 @@ export function RescheduleModal({
               <span
                 className={`text-[10px] font-bold ${active ? "text-white/80" : "text-slate-400"}`}
               >
-                T{d.getDay() + 1}
+                {formatClinicWeekdayShort(d)}
               </span>
               <span className="text-xl font-extrabold leading-tight">
-                {d.getDate()}
+                {getClinicDateParts(d).day}
               </span>
               <span
                 className={`text-[10px] ${active ? "text-white/80" : "text-slate-400"}`}
               >
-                {pad(d.getDate())}/{pad(d.getMonth() + 1)}
+                {pad(getClinicDateParts(d).day)}/{pad(getClinicDateParts(d).month)}
               </span>
             </button>
           );
@@ -596,7 +665,7 @@ export function RescheduleModal({
                 }`}
               >
                 <span className="block text-xs font-bold text-slate-800">
-                  {`${pad(slotStart.getHours())}:${pad(slotStart.getMinutes())} - ${pad(slotEnd.getHours())}:${pad(slotEnd.getMinutes())}`}
+                  {`${formatClinicTime(slotStart)} - ${formatClinicTime(slotEnd)}`}
                 </span>
                 <span className="mt-0.5 block text-[10px] font-bold text-emerald-600">
                   {isSelected ? "Đang chọn" : "Còn trống"}
@@ -618,10 +687,7 @@ export function RescheduleModal({
           <span className="flex items-center gap-2">
             <Check className="h-4 w-4 shrink-0" />
             Lịch mới:{" "}
-            <b>
-              {pad(newStart.getHours())}:{pad(newStart.getMinutes())}
-            </b>
-            , {dayText(newStart)}
+            <b>{formatClinicTime(newStart)}</b>, {dayText(newStart)}
           </span>
         ) : (
           "Vui lòng chọn ngày và khung giờ mới."
@@ -668,8 +734,12 @@ export function CancelModal({
     setError("");
     try {
       await onConfirm();
-    } catch {
-      setError("Không thể hủy lịch lúc này. Vui lòng thử lại.");
+    } catch (cancelError: unknown) {
+      setError(
+        cancelError instanceof Error
+          ? cancelError.message
+          : "Không thể hủy lịch lúc này. Vui lòng thử lại.",
+      );
       setBusy(false);
     }
   };
