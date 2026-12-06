@@ -1257,7 +1257,7 @@ export default function BookingForm() {
 
         {/* RIGHT COLUMN */}
         <aside className="relative flex min-w-0 self-stretch flex-col gap-4">
-          <section className="patient-content-card flex-1 rounded-2xl bg-white p-4 sm:p-5">
+          <section className="patient-content-card rounded-2xl bg-white p-4 sm:p-5">
             <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
               <h3 className="flex items-center gap-2 text-[14px] font-extrabold text-[#075A81]">
                 <CalendarCheck className="h-5 w-5" />

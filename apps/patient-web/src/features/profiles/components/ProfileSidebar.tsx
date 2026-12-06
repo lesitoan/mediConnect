@@ -1,5 +1,4 @@
 import {
-  Activity,
   BadgeCheck,
   HeartPulse,
   LogOut,
@@ -13,9 +12,8 @@ import type { PatientProfile } from "../services/patientProfileService";
 export const NAV = [
   { id: "identity", label: "Thông tin cá nhân", icon: User },
   { id: "allergies", label: "Tiền sử dị ứng", icon: HeartPulse },
-  { id: "history", label: "Tiền sử bệnh", icon: Activity },
   { id: "contacts", label: "Liên hệ khẩn cấp", icon: Users },
-  { id: "security", label: "Bảo mật & Liên hệ", icon: ShieldCheck },
+  { id: "security", label: "Thông tin đăng nhập", icon: ShieldCheck },
 ] as const;
 
 type Props = {
@@ -56,7 +54,7 @@ export default function ProfileSidebar({
           ? "Khác"
           : "Chưa cập nhật";
   return (
-    <div className={`${card} h-full lg:overflow-y-auto`}>
+    <div className={card}>
       <div className="p-5 text-center">
         <div className="relative mx-auto h-24 w-24">
           <span className="flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-[#2B6CB0] to-[#0A5A84] text-3xl font-extrabold text-white ring-4 ring-blue-100">

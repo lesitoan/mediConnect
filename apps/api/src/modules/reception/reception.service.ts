@@ -33,6 +33,7 @@ import {
   ReceptionQueueQueryDto,
   WalkInDto,
 } from './dto/reception.dto';
+import { isWithinReceptionCheckInHours } from './check-in-hours';
 
 const LISTED_SESSION_STATUSES = [
   CareSessionStatus.SCHEDULED,
@@ -384,6 +385,7 @@ export class ReceptionService {
             if (session.status !== CareSessionStatus.SCHEDULED)
               throw new ConflictException('Appointment cannot be checked in');
             const now = getCurrentTime();
+            this.assertReceptionCheckInHours(now);
             if (isCheckInExpired(session.appointmentSlot.startsAt, now)) {
               // Persist NO_SHOW inside the committed transaction before throwing so the status update is not rolled back.
               await tx.careSession.update({
@@ -675,13 +677,14 @@ export class ReceptionService {
               throw new ConflictException(
                 'Appointment slot is blocked by a leave request',
               );
-            if (
-              input.checkIn &&
-              clinicDateString(slot.startsAt) !== clinicDateString(now)
-            )
-              throw new ConflictException(
-                'Chỉ có thể check-in ngay cho lịch khám trong ngày hôm nay.',
-              );
+            if (input.checkIn) {
+              if (clinicDateString(slot.startsAt) !== clinicDateString(now)) {
+                throw new ConflictException(
+                  'Chỉ có thể check-in ngay cho lịch khám trong ngày hôm nay.',
+                );
+              }
+              this.assertReceptionCheckInHours(now);
+            }
             if (this.isAfterWalkInCutoff(slot.startsAt, now)) {
               throw new ConflictException(
                 'Đã quá giờ chốt tiếp nhận trực tiếp cho ca khám này.',
@@ -886,6 +889,14 @@ export class ReceptionService {
     return slotMinutes < 12 * 60
       ? nowMinutes > 11 * 60 + 30
       : nowMinutes > 17 * 60 + 30;
+  }
+
+  private assertReceptionCheckInHours(now: Date): void {
+    if (!isWithinReceptionCheckInHours(now)) {
+      throw new ConflictException(
+        'Chỉ được check-in từ 07:00 đến trước 18:00 (giờ Việt Nam).',
+      );
+    }
   }
 
   private async resolvePatient(tx: Prisma.TransactionClient, input: WalkInDto) {

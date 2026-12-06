@@ -90,7 +90,7 @@ export default function AppointmentHistoryCard({
 
   return (
     <article className="patient-content-card rounded-2xl bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-[0_12px_30px_rgba(28,79,132,0.14)] sm:p-5">
-      <div className="grid gap-4 lg:grid-cols-[minmax(220px,1.05fr)_minmax(280px,1.3fr)_minmax(280px,350px)] lg:items-center">
+      <div className="grid gap-4 lg:grid-cols-[minmax(220px,1.05fr)_minmax(280px,1.3fr)_minmax(280px,480px)] lg:items-center">
         <div className="flex min-w-0 items-center gap-3 border-b border-slate-100 pb-3 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-4">
           <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#E5F1FC] to-[#D5E8F8] text-base font-extrabold text-[#0A5A84]">
             {appt.doctor.initials}
@@ -151,7 +151,7 @@ export default function AppointmentHistoryCard({
         <div
           className={
             isCompleted
-              ? "flex w-full max-w-[480px] gap-2 lg:justify-start [&>button]:w-auto [&>button]:min-w-0 [&>button]:flex-1"
+              ? "grid w-full max-w-[480px] grid-cols-2 gap-2 xl:grid-cols-4 lg:justify-start [&>*]:w-full [&>*]:min-w-0"
               : isNoShow
                 ? "flex w-full max-w-[300px] gap-2 justify-start"
                 : isCancelled || !isEditableScheduled
@@ -200,6 +200,14 @@ export default function AppointmentHistoryCard({
                 {appt.hasReview ? "Đã đánh giá" : "Đánh giá dịch vụ"}
               </button>
             </>
+          )}
+          {isCompleted && appt.invoiceId && (
+            <Link
+              href={`/hoa-don?invoiceId=${encodeURIComponent(appt.invoiceId)}`}
+              className={`${BUTTON_CLASS} border border-blue-200 bg-blue-50 text-[#0A5A84] hover:bg-blue-100`}
+            >
+              Xem hóa đơn
+            </Link>
           )}
           {isNoShow && (
             <Link

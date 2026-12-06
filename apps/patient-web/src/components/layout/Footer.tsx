@@ -14,6 +14,7 @@ const MEDICAL_LINKS = [
   { label: "Danh sách chuyên khoa", href: "/chuyen-khoa" },
   { label: "Đặt lịch khám trực tuyến", href: "/dat-lich" },
   { label: "Lịch sử khám & Lịch hẹn", href: "/lich-su-lich-hen" },
+  { label: "Hóa đơn đã thanh toán", href: "/hoa-don" },
   { label: "Hồ sơ sức khỏe", href: "/ho-so-suc-khoe" },
   { label: "Hồ sơ cá nhân", href: "/ho-so-ca-nhan" },
 ];
@@ -50,9 +51,7 @@ function LinkList({ items }: { items: { label: string; href: string }[] }) {
 
 export default function Footer() {
   return (
-    <footer
-      className="border-t border-[#123E78] bg-[#174A8F]"
-    >
+    <footer className="border-t border-[#123E78] bg-[#174A8F]">
       <div className={`${WRAP_CLASS} pb-4 pt-8`}>
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-[1.3fr_1fr_1fr_1.1fr] lg:gap-8 2xl:gap-12">
           <div>
@@ -76,7 +75,10 @@ export default function Footer() {
               </li>
               <li className="flex items-center gap-2.5">
                 <Mail className="h-4 w-4 shrink-0 text-blue-200" />
-                <a className="hover:text-white" href="mailto:contact@mediconnect.vn">
+                <a
+                  className="hover:text-white"
+                  href="mailto:contact@mediconnect.vn"
+                >
                   contact@mediconnect.vn
                 </a>
               </li>
@@ -141,10 +143,7 @@ export default function Footer() {
           <ul className="flex flex-wrap gap-x-6 gap-y-2">
             {LEGAL_LINKS.map((link) => (
               <li key={link.href}>
-                <Link
-                  href={link.href}
-                  className="transition hover:text-white"
-                >
+                <Link href={link.href} className="transition hover:text-white">
                   {link.label}
                 </Link>
               </li>

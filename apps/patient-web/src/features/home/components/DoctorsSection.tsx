@@ -67,9 +67,13 @@ export default function DoctorsSection() {
   const visibleDoctors = doctors.slice(0, 4);
 
   return (
-    <section className="border-t-4 border-[#C7DEF7] bg-gradient-to-br from-[#E8F2FE] via-[#F3F8FE] to-[#EAF3FD] py-14 md:py-16">
+    <section className="bg-gradient-to-br from-[#E8F2FE] via-[#F3F8FE] to-[#EAF3FD] pt-0 pb-12 md:pb-14">
       <div className="patient-page-container">
-        <div className="max-w-2xl">
+        <div
+          aria-hidden="true"
+          className="mx-auto h-0.5 w-16 rounded-full bg-[#7FAEDC]"
+        />
+        <div className="mx-auto mt-8 max-w-2xl text-center">
           <span className="inline-flex rounded-full border border-blue-200 bg-white px-4 py-1.5 text-[11px] font-bold uppercase tracking-wide text-[#174A8F]">
             Đội ngũ bác sĩ đang tiếp nhận
           </span>

@@ -37,9 +37,9 @@ export default function SpecialtiesSection() {
   const visibleSpecialties = specialties.slice(0, 4);
 
   return (
-    <section className="border-y border-blue-100 bg-[#F2F7FE] py-14 md:py-16">
+    <section className="bg-[#F2F7FE] pt-14 pb-6 md:pt-16 md:pb-8">
       <div className="patient-page-container">
-        <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+        <div className="flex flex-col items-center text-center">
           <div className="max-w-2xl">
             <span className="inline-flex rounded-full border border-blue-200 bg-white px-4 py-1.5 text-[11px] font-bold uppercase tracking-wide text-[#174A8F]">
               Chăm sóc theo chuyên khoa
@@ -51,13 +51,6 @@ export default function SpecialtiesSection() {
               Tìm chuyên khoa phù hợp và xem các khung giờ đặt lịch hiện có.
             </p>
           </div>
-          <Link
-            href="/chuyen-khoa"
-            className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-xl border border-[#174A8F] bg-white px-5 text-sm font-bold text-[#174A8F] transition hover:bg-blue-50 md:self-auto"
-          >
-            Xem tất cả chuyên khoa
-            <ArrowRight className="h-4 w-4" />
-          </Link>
         </div>
 
         {isLoading ? (
@@ -131,6 +124,15 @@ export default function SpecialtiesSection() {
           </div>
         )}
 
+        <div className="mt-8 flex justify-center">
+          <Link
+            href="/chuyen-khoa"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#174A8F] bg-white px-5 text-sm font-bold text-[#174A8F] transition hover:bg-blue-50"
+          >
+            Xem tất cả chuyên khoa
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
       </div>
     </section>
   );
