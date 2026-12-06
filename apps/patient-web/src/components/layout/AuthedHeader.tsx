@@ -10,14 +10,7 @@ import NotificationsBell from "@/features/notifications/components/Notifications
 import { openAiChat } from "./aiChat";
 import BrandLogo from "./BrandLogo";
 import { PATIENT_NAV_ITEMS } from "./patientNavigation";
-import {
-  Ambulance,
-  ChevronDown,
-  LogOut,
-  Menu,
-  PhoneCall,
-  X,
-} from "./icons";
+import { Ambulance, ChevronDown, LogOut, Menu, PhoneCall, X } from "./icons";
 
 const NAV_ITEMS = PATIENT_NAV_ITEMS;
 
@@ -94,13 +87,14 @@ export default function AuthedHeader({ user }: { user: SessionUser }) {
               </a>
             </span>
           </div>
-
         </div>
       </div>
 
       {/* Thanh chính */}
       <header className="border-b border-slate-100 bg-white shadow-sm">
-        <div className={`${wrap} flex h-[68px] items-center justify-between gap-4`}>
+        <div
+          className={`${wrap} flex h-[68px] items-center justify-between gap-4`}
+        >
           <BrandLogo />
 
           {/* Menu giữa: flex-1 + justify-evenly để dàn đều */}
@@ -183,6 +177,14 @@ export default function AuthedHeader({ user }: { user: SessionUser }) {
                       Lịch sử &amp; Lịch hẹn
                     </Link>
                     <Link
+                      href="/hoa-don"
+                      role="menuitem"
+                      onClick={() => setMenuOpen(false)}
+                      className="block rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-[#0A5A84]"
+                    >
+                      Hóa đơn đã thanh toán
+                    </Link>
+                    <Link
                       href="/ho-so-suc-khoe"
                       role="menuitem"
                       onClick={() => setMenuOpen(false)}
@@ -212,7 +214,11 @@ export default function AuthedHeader({ user }: { user: SessionUser }) {
               onClick={() => setMobileOpen((v) => !v)}
               className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 text-slate-700 lg:hidden"
             >
-              {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+              {mobileOpen ? (
+                <X className="h-5 w-5" />
+              ) : (
+                <Menu className="h-5 w-5" />
+              )}
             </button>
           </div>
         </div>

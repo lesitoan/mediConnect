@@ -942,7 +942,7 @@ export default function AppointmentHistoryPage() {
                                     >
                                       {status.label}
                                     </span>
-                                    <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+                                    <div className="flex min-w-0 max-w-full flex-nowrap items-center justify-start gap-x-2 overflow-x-auto whitespace-nowrap">
                                       {appointment.kind === "COMPLETED" &&
                                         appointment.consultationId && (() => {
                                           const consultationId =
@@ -956,7 +956,7 @@ export default function AppointmentHistoryPage() {
                                                     consultationId,
                                                   )
                                                 }
-                                                className="text-[11px] font-bold text-[#0A5A84] hover:underline"
+                                                className="text-[10px] font-bold text-[#0A5A84] hover:underline"
                                               >
                                                 Hồ sơ bệnh án
                                               </button>
@@ -972,7 +972,7 @@ export default function AppointmentHistoryPage() {
                                                     appointment.code,
                                                   );
                                                 }}
-                                                className="text-[11px] font-bold text-[#0A5A84] hover:underline"
+                                                className="text-[10px] font-bold text-[#0A5A84] hover:underline"
                                               >
                                                 {appointment.hasReview
                                                   ? "Đã đánh giá"
@@ -981,12 +981,21 @@ export default function AppointmentHistoryPage() {
                                             </>
                                           );
                                         })()}
+                                      {appointment.kind === "COMPLETED" &&
+                                        appointment.invoiceId && (
+                                          <Link
+                                            href={`/hoa-don?invoiceId=${encodeURIComponent(appointment.invoiceId)}`}
+                                            className="text-[10px] font-bold text-[#0A5A84] hover:underline"
+                                          >
+                                            Xem hóa đơn
+                                          </Link>
+                                        )}
                                       <button
                                         type="button"
                                         onClick={() =>
                                           setDetailCode(appointment.code)
                                         }
-                                        className="text-[11px] font-bold text-[#0879AA] hover:underline"
+                                        className="text-[10px] font-bold text-[#0879AA] hover:underline"
                                       >
                                         Xem chi tiết{" "}
                                         <ChevronRight className="inline h-3.5 w-3.5" />

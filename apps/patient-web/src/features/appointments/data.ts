@@ -126,6 +126,7 @@ export type Appointment = {
   consultationId?: string;
   hasReview?: boolean;
   isPaid?: boolean;
+  invoiceId?: string;
   isLateCheckInWindow?: boolean;
   careSessionsSummary?: Array<{
     specialtyName: string;

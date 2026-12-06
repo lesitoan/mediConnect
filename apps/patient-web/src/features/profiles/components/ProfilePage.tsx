@@ -279,7 +279,7 @@ export default function ProfilePage() {
 
         {/* Nội dung */}
         <div className="mt-6 grid items-start gap-5 lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-7">
-          <aside className="lg:h-[42rem]">
+          <aside>
             <ProfileSidebar
               profile={profile}
               dateOfBirth={form.dateOfBirth}
