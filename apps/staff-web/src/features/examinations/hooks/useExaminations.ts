@@ -74,6 +74,7 @@ export function useExaminations(isPaused = false, date?: string) {
     )
       return false;
     const currentRequest = ++mutationRequestId.current;
+    ++listRequestId.current;
     activeMutations.current++;
     try {
       const value = await openExamination(
@@ -101,6 +102,7 @@ export function useExaminations(isPaused = false, date?: string) {
   const update = (id: string, changes: Partial<Examination>) => {
     const item = items.find((value) => value.id === id);
     const currentRequest = ++mutationRequestId.current;
+    ++listRequestId.current;
     activeMutations.current++;
     let shouldRefetch = false;
     return updateExamination(item?.careSessionId ?? id, {
@@ -134,7 +136,8 @@ export function useExaminations(isPaused = false, date?: string) {
 
   const transition = async (
     id: string,
-    action: "pause" | "resume" | "complete" | "referral" | "incomplete",
+    action:
+      "open" | "pause" | "resume" | "complete" | "referral" | "incomplete",
     values: {
       reason?: string;
       plan?: string;
@@ -155,6 +158,7 @@ export function useExaminations(isPaused = false, date?: string) {
       throw new Error("Phiên khám đã khóa hoặc không còn hiệu lực");
     const careSessionId = item.careSessionId ?? id;
     const requests = {
+      open: () => openExamination(careSessionId, expectedUpdatedAt),
       pause: () =>
         pauseExamination(careSessionId, values.reason ?? "", expectedUpdatedAt),
       resume: () => resumeExamination(careSessionId, expectedUpdatedAt),
@@ -178,6 +182,7 @@ export function useExaminations(isPaused = false, date?: string) {
     activeMutations.current++;
     let shouldRefetch = false;
     try {
+      ++listRequestId.current;
       const value = await requests[action]();
       setItems((previous) =>
         previous.map((entry) => (entry.id === id ? value : entry)),

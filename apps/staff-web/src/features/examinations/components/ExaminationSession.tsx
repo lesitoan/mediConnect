@@ -6,7 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/Textarea";
 import { Card } from "@/components/ui/Card";
 import { useModal } from "@/hooks/useModal";
-import { removeSavedDraftChanges } from "../examinationUtils";
+import {
+  canReopenAfterResults,
+  removeSavedDraftChanges,
+} from "../examinationUtils";
 import { EXAMINATION_STATUS } from "../constants";
 import type { Examination, ExaminationAction } from "../types/examinationTypes";
 import { ExaminationActionDialog } from "./ExaminationActionDialog";
@@ -27,7 +30,8 @@ export function ExaminationSession({
   onBack: () => void;
   onUpdate: (changes: Partial<Examination>) => Promise<Examination>;
   onTransition: (
-    action: "pause" | "resume" | "complete" | "referral" | "incomplete",
+    action:
+      "open" | "pause" | "resume" | "complete" | "referral" | "incomplete",
     values: {
       reason?: string;
       plan?: string;
@@ -89,6 +93,15 @@ export function ExaminationSession({
   };
   return (
     <div className="-mb-4 space-y-6 sm:-mb-5 lg:-mb-6">
+      {canReopenAfterResults(currentItem) && (
+        <p
+          role="status"
+          className="rounded-app-lg border border-border bg-primary-light p-4 text-body text-primary"
+        >
+          Đã có đủ kết quả CLS. Chọn “Tiếp tục khám” để cập nhật chẩn đoán và kê
+          đơn.
+        </p>
+      )}
       <header className="-mx-4 -mt-4 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface px-4 py-5 sm:-mx-5 sm:-mt-5 sm:px-5 lg:-mx-6 lg:-mt-6 lg:px-6">
         <div>
           <h1 className="text-display font-bold">
@@ -125,6 +138,7 @@ export function ExaminationSession({
               onSave={async (changes) => {
                 if (
                   await persist({
+                    ...draft,
                     ...changes,
                     updatedAt: currentItem.updatedAt,
                   })
@@ -299,18 +313,23 @@ export function ExaminationSession({
             <Button
               variant="outline"
               disabled={
-                currentItem.status === "PAUSED"
+                ["PAUSED", "WAITING_RESULTS"].includes(currentItem.status)
                   ? currentItem.isLocked === true || isResuming
                   : !canEdit || isSaving
               }
               className="border-error-border text-danger"
               onClick={() => {
-                if (currentItem.status === "PAUSED") {
+                if (
+                  ["PAUSED", "WAITING_RESULTS"].includes(currentItem.status)
+                ) {
                   if (resumeRef.current || currentItem.isLocked === true)
                     return;
                   resumeRef.current = true;
                   setIsResuming(true);
-                  void onTransition("resume", {})
+                  void onTransition(
+                    currentItem.status === "PAUSED" ? "resume" : "open",
+                    {},
+                  )
                     .then(() =>
                       toast.success("Đã cập nhật trạng thái phiên khám."),
                     )
@@ -372,7 +391,15 @@ export function ExaminationSession({
               item={currentItem}
               onClose={action.close}
               onPause={async (reason) => {
-                await onTransition("pause", { reason });
+                const saved = await persist();
+                if (!saved || !saved.updatedAt)
+                  throw new Error(
+                    "Không thể lưu nội dung khám trước khi tạm dừng.",
+                  );
+                await onTransition("pause", {
+                  reason,
+                  expectedUpdatedAt: saved.updatedAt,
+                });
               }}
               onComplete={async () => {
                 const saved = await persist({

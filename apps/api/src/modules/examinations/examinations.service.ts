@@ -31,6 +31,21 @@ import {
   IncompleteExaminationDto,
   PauseExaminationDto,
 } from './dto/examination-transition.dto';
+import { randomUUID } from 'node:crypto';
+import {
+  DIAGNOSTIC_ROOMS,
+  DIAGNOSTIC_SERVICES,
+  findDiagnosticService,
+} from './diagnostic-catalog';
+
+type RoutedLabOrder = LabOrderDto & {
+  serviceCode: string;
+  orderRef: string;
+  performingSpecialtyId: string;
+  performingRoom: string;
+  performingRoomName: string;
+  category: string;
+};
 
 function age(dateOfBirth: Date | null) {
   if (!dateOfBirth) return null;
@@ -477,7 +492,21 @@ export class ExaminationsService {
     const queueDate = clinicDate(date);
     const sessions = await this.prisma.careSession.findMany({
       where: {
-        queueDate,
+        ...(date
+          ? { queueDate }
+          : {
+              OR: [
+                { queueDate },
+                {
+                  status: {
+                    in: [
+                      CareSessionStatus.WAITING_LAB,
+                      CareSessionStatus.PAUSED,
+                    ],
+                  },
+                },
+              ],
+            }),
         appointmentSlot: {
           doctorSchedule: {
             doctor:
@@ -502,16 +531,61 @@ export class ExaminationsService {
     return sessions.map((session) => this.present(session));
   }
 
+  async labOptions(user: CurrentUserDto) {
+    if (user.role !== UserRole.DOCTOR && user.role !== UserRole.ADMIN)
+      throw new ForbiddenException();
+    const rooms = await this.prisma.specialty.findMany({
+      where: { type: 'PARACLINICAL', isActive: true },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        roomCode: true,
+        description: true,
+      },
+    });
+    return DIAGNOSTIC_SERVICES.flatMap((service) => {
+      const room = rooms.find((entry) => entry.code === service.roomCode);
+      return service.roomCode && !room
+        ? []
+        : [
+            {
+              ...service,
+              performingSpecialtyId: room?.id,
+              performingRoom: room?.roomCode,
+              performingRoomName: room?.name ?? 'Tại phòng khám chỉ định',
+            },
+          ];
+    });
+  }
+
   async listDiagnosticQueue(date: string | undefined, user: CurrentUserDto) {
     if (user.role !== UserRole.ADMIN && user.role !== UserRole.DOCTOR)
       throw new ForbiddenException('Bạn không có quyền xem hàng chờ CLS.');
     const queueDate = clinicDate(date);
+    const doctor =
+      user.role === UserRole.ADMIN
+        ? null
+        : await this.prisma.doctor.findUnique({
+            where: { userId: user.id },
+            include: { specialty: true },
+          });
+    if (
+      user.role !== UserRole.ADMIN &&
+      (!doctor?.isActive || !doctor.specialty.isActive)
+    )
+      throw new ForbiddenException(
+        'Bác sĩ chưa được phân công phòng đang hoạt động.',
+      );
     const sessions = await this.prisma.careSession.findMany({
       where: {
         appointmentSlot: {
           doctorSchedule: {
             doctor:
-              user.role === UserRole.ADMIN ? undefined : { userId: user.id },
+              user.role === UserRole.ADMIN ||
+              doctor?.specialty.type === 'PARACLINICAL'
+                ? undefined
+                : { userId: user.id },
           },
         },
         AND: date
@@ -541,7 +615,15 @@ export class ExaminationsService {
                     ],
                   },
                 },
-                { status: CareSessionStatus.WAITING_LAB },
+                {
+                  status: {
+                    in: [
+                      CareSessionStatus.WAITING_LAB,
+                      CareSessionStatus.PAUSED,
+                      CareSessionStatus.IN_CONSULTATION,
+                    ],
+                  },
+                },
               ],
             },
       },
@@ -549,7 +631,17 @@ export class ExaminationsService {
       include: this.include(),
     });
     return sessions
-      .map((session) => this.present(session))
+      .map((session) => {
+        const presented = this.present(session, true);
+        return {
+          ...presented,
+          labOrderItems: presented.labOrderItems.filter(
+            (order) =>
+              user.role === UserRole.ADMIN ||
+              order.performingSpecialtyId === doctor?.specialtyId,
+          ),
+        };
+      })
       .filter((session) => session.labOrderItems.length > 0);
   }
 
@@ -557,8 +649,73 @@ export class ExaminationsService {
     careSessionId: string,
     user: CurrentUserDto,
     tx?: Prisma.TransactionClient,
+    orderRef?: string,
+    forWrite = false,
   ) {
-    await this.queues.assertCanAccessSession(careSessionId, user, tx);
+    if (user.role !== UserRole.DOCTOR && user.role !== UserRole.ADMIN)
+      throw new ForbiddenException();
+    if (user.role === UserRole.ADMIN) return;
+    const db = tx ?? this.prisma;
+    const session = await db.careSession.findUnique({
+      where: { id: careSessionId },
+      include: {
+        consultation: true,
+        appointmentSlot: {
+          include: { doctorSchedule: { include: { doctor: true } } },
+        },
+      },
+    });
+    if (!session) throw new NotFoundException('Không tìm thấy lượt khám.');
+    const isOwner =
+      session.appointmentSlot.doctorSchedule.doctor.userId === user.id;
+    const orders = parseLabOrders(
+      session.consultation?.labOrderNotes ?? null,
+    ).orders;
+    const order = orderRef
+      ? orders.find(
+          (entry) => entry.orderRef === orderRef || entry.service === orderRef,
+        )
+      : undefined;
+    if (orderRef && !order)
+      throw new BadRequestException('Không tìm thấy chỉ định.');
+    if (!forWrite && isOwner) {
+      if (
+        order &&
+        order.status !== 'COMPLETED' &&
+        !parseLabOrders(
+          session.consultation?.labOrderNotes ?? null,
+        ).results.some(
+          (result) =>
+            result.orderRef === order.orderRef ||
+            result.orderRef === order.service,
+        )
+      ) {
+        const doctor = await db.doctor.findUnique({
+          where: { userId: user.id },
+        });
+        if (order.performingSpecialtyId !== doctor?.specialtyId)
+          throw new ForbiddenException(
+            'Ảnh nháp chưa được trả về bác sĩ khám.',
+          );
+      }
+      return;
+    }
+    const doctor = await db.doctor.findUnique({
+      where: { userId: user.id },
+      include: { specialty: true },
+    });
+    if (
+      !doctor?.isActive ||
+      !doctor.specialty.isActive ||
+      !order ||
+      order.performingSpecialtyId !== doctor.specialtyId ||
+      (doctor.specialty.type === 'CLINICAL' && !isOwner)
+    )
+      throw new ForbiddenException(
+        'Chỉ được xử lý chỉ định của phòng được phân công.',
+      );
+    if (forWrite && order.receivedBy && order.receivedBy !== user.id)
+      throw new ForbiddenException('Chỉ định đã được bác sĩ khác tiếp nhận.');
   }
 
   async get(careSessionId: string, user: CurrentUserDto) {
@@ -944,13 +1101,20 @@ export class ExaminationsService {
               careSessionId,
             );
           }
+          const routedOrders = hasLabChanges
+            ? await this.routeLabOrders(dto, current, tx)
+            : undefined;
           if (dto.status === 'WAITING_RESULTS') {
             if (current.status !== CareSessionStatus.IN_CONSULTATION)
               throw new ConflictException(
                 'Chỉ có thể chờ kết quả khi đang khám.',
               );
             const effectiveLabNotes = hasLabChanges
-              ? this.labNotes(dto, current.consultation?.labOrderNotes)
+              ? this.labNotes(
+                  dto,
+                  current.consultation?.labOrderNotes,
+                  routedOrders,
+                )
               : (current.consultation?.labOrderNotes ?? null);
             const lab = parseLabOrders(effectiveLabNotes);
             if (!lab.orders.length)
@@ -1037,7 +1201,7 @@ export class ExaminationsService {
               careSessionId,
               clinicalNotes: dto.clinicalNotes,
               prescription: this.prescription(dto) ?? Prisma.JsonNull,
-              labOrderNotes: this.labNotes(dto),
+              labOrderNotes: this.labNotes(dto, undefined, routedOrders),
               followUpDate: dto.followUpDate
                 ? new Date(`${dto.followUpDate}T00:00:00.000Z`)
                 : undefined,
@@ -1065,6 +1229,7 @@ export class ExaminationsService {
                     labOrderNotes: this.labNotes(
                       dto,
                       current.consultation?.labOrderNotes,
+                      routedOrders,
                     ),
                   }
                 : {}),
@@ -1328,6 +1493,7 @@ export class ExaminationsService {
           if (dto.transfer && dto.referralSpecialty) {
             const specialty = await tx.specialty.findFirst({
               where: {
+                type: 'CLINICAL',
                 name: { contains: dto.referralSpecialty, mode: 'insensitive' },
               },
               select: { id: true },
@@ -1418,6 +1584,7 @@ export class ExaminationsService {
     dto: RecordLabResultDto,
     user: CurrentUserDto,
   ) {
+    // shortcut: CLS shares the consultation version; split orders into rows when concurrent updates become frequent.
     if (user.role !== UserRole.DOCTOR && user.role !== UserRole.ADMIN)
       throw new ForbiddenException('You cannot record diagnostic results');
     if (!dto.expectedUpdatedAt)
@@ -1425,7 +1592,13 @@ export class ExaminationsService {
     try {
       await this.prisma.$transaction(
         async (tx) => {
-          await this.assertDiagnosticAccess(careSessionId, user, tx);
+          await this.assertDiagnosticAccess(
+            careSessionId,
+            user,
+            tx,
+            dto.orderRef,
+            true,
+          );
           const session = await tx.careSession.findUnique({
             where: { id: careSessionId },
             include: { consultation: true },
@@ -1526,6 +1699,8 @@ export class ExaminationsService {
               ? {
                   ...entry,
                   status: 'COMPLETED',
+                  receivedBy: order.receivedBy ?? user.id,
+                  receivedByName: order.receivedByName ?? user.name,
                   completedAt: returnedAt,
                   draftResult: '',
                 }
@@ -1569,7 +1744,15 @@ export class ExaminationsService {
         throw new ConflictException('Examination was updated concurrently');
       throw error;
     }
-    return this.getPresented(careSessionId);
+    const updated = await this.prisma.consultation.findUniqueOrThrow({
+      where: { careSessionId },
+      select: { updatedAt: true },
+    });
+    return {
+      careSessionId,
+      orderRef: dto.orderRef,
+      updatedAt: updated.updatedAt.toISOString(),
+    };
   }
 
   async history(careSessionId: string, user: CurrentUserDto) {
@@ -1691,7 +1874,7 @@ export class ExaminationsService {
               data: { careSessionId, startedAt: new Date() },
             }));
           const specialties = await tx.specialty.findMany({
-            where: { isActive: true },
+            where: { isActive: true, type: 'CLINICAL' },
             select: { id: true, name: true },
           });
           const specialty = specialties.find(
@@ -1802,6 +1985,7 @@ export class ExaminationsService {
     session: Prisma.CareSessionGetPayload<{
       include: ReturnType<ExaminationsService['include']>;
     }>,
+    includeDiagnosticDrafts = false,
   ) {
     const consultation = session.consultation;
     const primary = consultation?.diagnoses[0];
@@ -1856,6 +2040,24 @@ export class ExaminationsService {
             : 'WAITING';
       return {
         orderRef,
+        serviceCode:
+          typeof order.serviceCode === 'string'
+            ? order.serviceCode
+            : (findDiagnosticService(service)?.code ?? ''),
+        category:
+          typeof order.category === 'string'
+            ? order.category
+            : (findDiagnosticService(service)?.category ?? 'LAB'),
+        performingSpecialtyId:
+          typeof order.performingSpecialtyId === 'string'
+            ? order.performingSpecialtyId
+            : '',
+        performingRoom:
+          typeof order.performingRoom === 'string' ? order.performingRoom : '',
+        performingRoomName:
+          typeof order.performingRoomName === 'string'
+            ? order.performingRoomName
+            : '',
         service,
         purpose: typeof order.purpose === 'string' ? order.purpose : '',
         instructions:
@@ -1871,7 +2073,9 @@ export class ExaminationsService {
           typeof order.receivedAt === 'string' ? order.receivedAt : undefined,
         result: typeof result?.result === 'string' ? result.result : '',
         draftResult:
-          typeof order.draftResult === 'string' ? order.draftResult : '',
+          includeDiagnosticDrafts && typeof order.draftResult === 'string'
+            ? order.draftResult
+            : '',
         source: typeof result?.source === 'string' ? result.source : '',
         returnedAt:
           typeof result?.returnedAt === 'string' && result.returnedAt
@@ -1887,7 +2091,10 @@ export class ExaminationsService {
           typeof result?.recordedByName === 'string'
             ? result.recordedByName
             : undefined,
-        images: resultFiles
+        images: (includeDiagnosticDrafts || status === 'COMPLETED'
+          ? resultFiles
+          : []
+        )
           .filter((file) => matchesRef(file.orderRef))
           .map((file) => ({
             id: file.id,
@@ -2083,13 +2290,74 @@ export class ExaminationsService {
     }
   }
 
-  private labNotes(dto: UpdateExaminationDto, existing?: string | null) {
+  private async routeLabOrders(
+    dto: UpdateExaminationDto,
+    session: {
+      specialtyId: string;
+      consultation: { labOrderNotes: string | null } | null;
+    },
+    tx: Prisma.TransactionClient,
+  ): Promise<RoutedLabOrder[]> {
+    const orders = normalizeLabOrders(dto.labOrders);
+    const previous = parseLabOrders(
+      session.consultation?.labOrderNotes ?? null,
+    ).orders;
+    const rooms = await tx.specialty.findMany({
+      where: {
+        code: { in: DIAGNOSTIC_ROOMS.map((room) => room.code) },
+        type: 'PARACLINICAL',
+        isActive: true,
+      },
+    });
+    const routed = orders.map((input) => {
+      const service = findDiagnosticService(input.serviceCode || input.service);
+      if (!service)
+        throw new BadRequestException(
+          `Dịch vụ CLS không có trong danh mục: ${input.service}`,
+        );
+      const room = rooms.find((entry) => entry.code === service.roomCode);
+      if (service.roomCode && !room)
+        throw new ConflictException(
+          `Phòng thực hiện ${service.name} chưa được cấu hình hoặc đang ngừng hoạt động.`,
+        );
+      const old = previous.find(
+        (entry) =>
+          entry.serviceCode === service.code || entry.service === service.name,
+      );
+      return {
+        ...input,
+        service: service.name,
+        serviceCode: service.code,
+        category: service.category,
+        orderRef:
+          typeof old?.orderRef === 'string' && old.orderRef
+            ? old.orderRef
+            : typeof old?.service === 'string'
+              ? old.service
+              : randomUUID(),
+        performingSpecialtyId: room?.id ?? session.specialtyId,
+        performingRoom: room?.roomCode ?? '',
+        performingRoomName: room?.name ?? 'Tại phòng khám chỉ định',
+      };
+    });
+    if (
+      new Set(routed.map((order) => order.serviceCode)).size !== routed.length
+    )
+      throw new BadRequestException(
+        'Không được chỉ định trùng mã dịch vụ trong cùng danh sách.',
+      );
+    return routed;
+  }
+
+  private labNotes(
+    dto: UpdateExaminationDto,
+    existing?: string | null,
+    routedOrders?: RoutedLabOrder[],
+  ) {
     const previous = this.readLabData(existing ?? null);
-    const orders = validateLabOrderInput(
-      dto.labOrders,
-      dto.labReason,
-      dto.labNotes,
-    );
+    const orders =
+      routedOrders ??
+      validateLabOrderInput(dto.labOrders, dto.labReason, dto.labNotes);
     const reason =
       dto.labReason ??
       (typeof previous.reason === 'string' ? previous.reason : '');
@@ -2132,6 +2400,7 @@ export class ExaminationsService {
                 .some((entry) => entry.orderRef === order.service);
               return {
                 ...existingOrder,
+                ...order,
                 service: order.service,
                 purpose: order.purpose || reason,
                 instructions: order.instructions || notes,

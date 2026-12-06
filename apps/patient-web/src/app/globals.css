@@ -1,5 +1,27 @@
 @import "tailwindcss";
 
+:root {
+  --primary: #0a5a84;
+  --foreground: #102b55;
+  --muted: #64748b;
+  --surface: #ffffff;
+  --background: #f6fafe;
+  --border: #d7e8f4;
+  --error: #b91c1c;
+}
+
+@theme inline {
+  --color-primary: var(--primary);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-surface: var(--surface);
+  --color-background: var(--background);
+  --color-border: var(--border);
+  --color-error: var(--error);
+  --text-body: 0.875rem;
+  --text-caption: 0.75rem;
+}
+
 @layer components {
   .patient-content-card {
     border: 1px solid #d7e8f4;

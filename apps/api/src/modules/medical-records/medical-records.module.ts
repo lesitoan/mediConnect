@@ -1,12 +1,12 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../database/database.module';
-import { DiagnosticResultFilesService } from '../diagnostic-results/diagnostic-result-files.service';
+import { DiagnosticResultsModule } from '../diagnostic-results/diagnostic-results.module';
 import { MedicalRecordsService } from './medical-records.service';
 import { PatientMedicalRecordsController } from './patient-medical-records.controller';
 
 @Module({
-  imports: [DatabaseModule],
+  imports: [DatabaseModule, DiagnosticResultsModule],
   controllers: [PatientMedicalRecordsController],
-  providers: [MedicalRecordsService, DiagnosticResultFilesService],
+  providers: [MedicalRecordsService],
 })
-export class MedicalRecordsModule { }
+export class MedicalRecordsModule {}

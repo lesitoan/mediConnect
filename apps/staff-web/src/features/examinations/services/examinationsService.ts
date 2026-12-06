@@ -11,6 +11,26 @@ interface ApiSuccess<T> {
   data: T;
 }
 
+export interface LabServiceOption {
+  code: string;
+  name: string;
+  category: "LAB" | "IMAGING" | "FUNCTION";
+  performingSpecialtyId?: string;
+  performingRoom?: string;
+  performingRoomName: string;
+}
+
+export async function getLabOptions(): Promise<LabServiceOption[]> {
+  try {
+    const response = await axiosClient.get<ApiSuccess<LabServiceOption[]>>(
+      "/examinations/lab-options",
+    );
+    return response.data.data;
+  } catch (error) {
+    throw toError(error);
+  }
+}
+
 interface ApiExamination {
   id: string;
   appointmentCode: string;
@@ -145,9 +165,9 @@ function toError(error: unknown) {
             : status === 500
               ? "Hệ thống gặp lỗi, vui lòng thử lại"
               : message ||
-              (!error.response
-                ? "Không thể kết nối máy chủ"
-                : "Không thể cập nhật phiên khám"),
+                (!error.response
+                  ? "Không thể kết nối máy chủ"
+                  : "Không thể cập nhật phiên khám"),
       status,
       Array.isArray(body?.message) ? body.message : [],
     );
@@ -177,7 +197,9 @@ export async function updateExamination(
   changes: Partial<Examination>,
 ): Promise<Examination> {
   if (!changes.updatedAt)
-    throw new ExaminationApiError("expectedUpdatedAt is required", 400, ["expectedUpdatedAt"]);
+    throw new ExaminationApiError("expectedUpdatedAt is required", 400, [
+      "expectedUpdatedAt",
+    ]);
   try {
     const response = await axiosClient.patch<ApiSuccess<ApiExamination>>(
       `/examinations/${id}`,
@@ -189,16 +211,22 @@ export async function updateExamination(
         surgicalHistory: changes.surgicalHistory,
         currentMedications: changes.currentMedications,
         riskFactors: changes.riskFactors,
-        diagnosis: changes.diagnosis === undefined
-          ? undefined
-          : changes.diagnosis.split(" — ").map((part) => part.trim()).join(" — "),
+        diagnosis:
+          changes.diagnosis === undefined
+            ? undefined
+            : changes.diagnosis
+                .split(" — ")
+                .map((part) => part.trim())
+                .join(" — "),
         diagnosisNotes: changes.diagnosisNotes,
-        secondaryDiagnoses: changes.secondaryDiagnoses?.map(({ code, name }) => ({
-          code: code.trim(),
-          name: name.trim(),
-        })),
+        secondaryDiagnoses: changes.secondaryDiagnoses?.map(
+          ({ code, name }) => ({
+            code: code.trim(),
+            name: name.trim(),
+          }),
+        ),
         prescriptionItems: changes.prescriptionItems,
-        labOrders: changes.labOrders,
+        labOrders: changes.labOrderInputs ?? changes.labOrders,
         labReason: changes.labReason,
         labNotes: changes.labNotes,
         followUpDate: changes.followUpDate,
@@ -223,13 +251,17 @@ export async function recordExaminationLabResult(
   result: string,
   source: string,
   expectedUpdatedAt: string,
-): Promise<Examination> {
+): Promise<{ careSessionId: string; orderRef: string; updatedAt: string }> {
   try {
-    const response = await axiosClient.post<ApiSuccess<ApiExamination>>(
-      `/examinations/${id}/lab-results`,
-      { orderRef, result, source, expectedUpdatedAt },
-    );
-    return mapExamination(unwrap(response));
+    const response = await axiosClient.post<
+      ApiSuccess<{ careSessionId: string; orderRef: string; updatedAt: string }>
+    >(`/examinations/${id}/lab-results`, {
+      orderRef,
+      result,
+      source,
+      expectedUpdatedAt,
+    });
+    return unwrap(response);
   } catch (error) {
     throw toError(error);
   }
@@ -250,14 +282,19 @@ export async function getExaminationHistory(
 
 export async function getExamination(id: string): Promise<Examination> {
   try {
-    const response = await axiosClient.get<ApiSuccess<ApiExamination>>(`/examinations/${id}`);
+    const response = await axiosClient.get<ApiSuccess<ApiExamination>>(
+      `/examinations/${id}`,
+    );
     return mapExamination(unwrap(response));
   } catch (error) {
     throw toError(error);
   }
 }
 
-export async function openExamination(id: string, expectedUpdatedAt: string): Promise<Examination> {
+export async function openExamination(
+  id: string,
+  expectedUpdatedAt: string,
+): Promise<Examination> {
   try {
     const response = await axiosClient.post<ApiSuccess<ApiExamination>>(
       `/examinations/${id}/open`,
@@ -269,16 +306,27 @@ export async function openExamination(id: string, expectedUpdatedAt: string): Pr
   }
 }
 
-async function postExaminationTransition(id: string, action: string, body: Record<string, string | undefined>): Promise<Examination> {
+async function postExaminationTransition(
+  id: string,
+  action: string,
+  body: Record<string, string | undefined>,
+): Promise<Examination> {
   try {
-    const response = await axiosClient.post<ApiSuccess<ApiExamination>>(`/examinations/${id}/${action}`, body);
+    const response = await axiosClient.post<ApiSuccess<ApiExamination>>(
+      `/examinations/${id}/${action}`,
+      body,
+    );
     return mapExamination(unwrap(response));
   } catch (error) {
     throw toError(error);
   }
 }
 
-export function pauseExamination(id: string, reason: string, expectedUpdatedAt: string) {
+export function pauseExamination(
+  id: string,
+  reason: string,
+  expectedUpdatedAt: string,
+) {
   return postExaminationTransition(id, "pause", { reason, expectedUpdatedAt });
 }
 
@@ -286,17 +334,40 @@ export function resumeExamination(id: string, expectedUpdatedAt: string) {
   return postExaminationTransition(id, "resume", { expectedUpdatedAt });
 }
 
-export function referExamination(id: string, body: { targetSpecialtyName: string; reason: string; priority: "NORMAL" | "URGENT"; requestedDoctorId?: string; expectedUpdatedAt: string }) {
+export function referExamination(
+  id: string,
+  body: {
+    targetSpecialtyName: string;
+    reason: string;
+    priority: "NORMAL" | "URGENT";
+    requestedDoctorId?: string;
+    expectedUpdatedAt: string;
+  },
+) {
   return postExaminationTransition(id, "referrals", body);
 }
 
-export function markExaminationIncomplete(id: string, reason: string, plan: string, expectedUpdatedAt: string) {
-  return postExaminationTransition(id, "incomplete", { reason, plan, expectedUpdatedAt });
+export function markExaminationIncomplete(
+  id: string,
+  reason: string,
+  plan: string,
+  expectedUpdatedAt: string,
+) {
+  return postExaminationTransition(id, "incomplete", {
+    reason,
+    plan,
+    expectedUpdatedAt,
+  });
 }
 
-export async function completeExamination(id: string, expectedUpdatedAt: string): Promise<Examination> {
+export async function completeExamination(
+  id: string,
+  expectedUpdatedAt: string,
+): Promise<Examination> {
   try {
-    await axiosClient.post<ApiSuccess<unknown>>(`/queues/${id}/complete`, { expectedUpdatedAt });
+    await axiosClient.post<ApiSuccess<unknown>>(`/queues/${id}/complete`, {
+      expectedUpdatedAt,
+    });
     return getExamination(id);
   } catch (error) {
     throw toError(error);

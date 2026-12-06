@@ -28,6 +28,7 @@ const SPECIALTY_SELECT = {
   description: true,
   consultationFee: true,
   isActive: true,
+  type: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.SpecialtySelect;
@@ -42,7 +43,7 @@ export class SpecialtiesService {
   async list(query: SpecialtyQueryDto, isAdmin: boolean) {
     const page = new PaginationUtils().extractSkipTakeFromPagination(query);
     const where: Prisma.SpecialtyWhereInput = {
-      ...(isAdmin ? {} : { isActive: true }),
+      ...(isAdmin ? {} : { isActive: true, type: 'CLINICAL' }),
       ...(query.search
         ? {
             OR: [
@@ -78,6 +79,7 @@ export class SpecialtiesService {
         roomCode: true,
         consultationFee: true,
         isActive: true,
+        type: true,
       },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });
@@ -85,7 +87,7 @@ export class SpecialtiesService {
 
   async get(id: string, isAdmin: boolean) {
     const specialty = await this.prisma.specialty.findFirst({
-      where: { id, ...(isAdmin ? {} : { isActive: true }) },
+      where: { id, ...(isAdmin ? {} : { isActive: true, type: 'CLINICAL' }) },
       select: SPECIALTY_SELECT,
     });
     if (!specialty) throw new NotFoundException('Specialty not found');
@@ -101,11 +103,16 @@ export class SpecialtiesService {
   }
 
   async create(input: CreateSpecialtyDto, actor: CurrentUserDto) {
+    if (input.type !== 'PARACLINICAL' && !input.consultationFee)
+      throw new BadRequestException('Chuyên khoa khám cần có phí khám.');
     return this.prisma.$transaction(async (tx) => {
       const item = await tx.specialty.create({
         data: {
           ...input,
-          consultationFee: new Prisma.Decimal(input.consultationFee),
+          consultationFee:
+            input.type === 'PARACLINICAL'
+              ? null
+              : new Prisma.Decimal(input.consultationFee!),
         },
         select: SPECIALTY_SELECT,
       });
@@ -147,14 +154,25 @@ export class SpecialtiesService {
         select: SPECIALTY_SELECT,
       });
       const { consultationFee: requestedFee, ...otherChanges } = input;
+      if (
+        before.type === 'PARACLINICAL' &&
+        input.code !== undefined &&
+        input.code !== before.code
+      )
+        throw new BadRequestException(
+          'Giữ nguyên mã phòng CLS để bảo toàn định tuyến chỉ định.',
+        );
+      if (before.type === 'CLINICAL' && requestedFee === null)
+        throw new BadRequestException('Chuyên khoa khám cần có phí khám.');
       const consultationFee =
-        requestedFee === undefined
-          ? undefined
-          : new Prisma.Decimal(requestedFee);
+        before.type === 'PARACLINICAL'
+          ? null
+          : requestedFee == null
+            ? requestedFee
+            : new Prisma.Decimal(requestedFee);
       const hasConsultationFeeChanged =
         consultationFee !== undefined &&
-        (before.consultationFee === null ||
-          !before.consultationFee.equals(consultationFee));
+        before.consultationFee?.toString() !== consultationFee?.toString();
       const hasOtherChanges = (
         ['code', 'name', 'roomCode', 'description'] as const
       ).some(
@@ -165,7 +183,7 @@ export class SpecialtiesService {
         where: { id },
         data: {
           ...otherChanges,
-          ...(consultationFee ? { consultationFee } : {}),
+          ...(consultationFee !== undefined ? { consultationFee } : {}),
         },
         select: SPECIALTY_SELECT,
       });
@@ -269,6 +287,7 @@ export class SpecialtiesService {
     const items = await this.prisma.specialty.findMany({
       where: {
         isActive: true,
+        type: 'CLINICAL',
         ...(query.specialtyId ? { id: query.specialtyId } : {}),
       },
       select: {

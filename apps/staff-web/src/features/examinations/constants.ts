@@ -38,19 +38,5 @@ export const EXAMINATION_FILTERS = {
   pageSize: 7,
 };
 
-export const LAB_CATALOG = [
-  {
-    code: "TDCN-01",
-    name: "Điện tâm đồ thường (ECG 12 chuyển đạo)",
-    category: "FUNCTION",
-  },
-  { code: "CDHA-03", name: "Siêu âm tim Doppler màu", category: "IMAGING" },
-  {
-    code: "XN-SH-09",
-    name: "Troponin T định lượng (hs-cTnT)",
-    category: "LAB",
-  },
-];
-
 export const ALLERGY_DETAILS =
   "Tiền sử sốc phản vệ độ II, phù mạch (Quincke) & mày đay lan tỏa năm 2021. Tuyệt đối chống chỉ định kháng sinh nhóm Beta-lactam.";

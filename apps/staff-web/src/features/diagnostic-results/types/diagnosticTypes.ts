@@ -11,6 +11,8 @@ export interface DiagnosticImage {
   uploadedAt?: string;
 }
 export interface DiagnosticOrder {
+  performingRoom?: string;
+  performingRoomName?: string;
   id: string;
   careSessionId: string;
   examinationCode: string;

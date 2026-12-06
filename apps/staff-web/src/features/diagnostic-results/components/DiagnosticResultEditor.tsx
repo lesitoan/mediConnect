@@ -73,15 +73,12 @@ export function DiagnosticResultEditor({
       setError(
         error instanceof Error ? error.message : "Không thể lưu bản nháp.",
       );
+      void onRefresh();
       throw error;
     }
   };
   const closeEditor = async () => {
     if (isSaving) return;
-    if (error) {
-      onClose();
-      return;
-    }
     setIsSaving(true);
     try {
       await persistDraft();
@@ -130,7 +127,9 @@ export function DiagnosticResultEditor({
       await onRefresh();
     } catch (error) {
       setError(
-        error instanceof Error ? error.message : "Không thể tiếp nhận chỉ định.",
+        error instanceof Error
+          ? error.message
+          : "Không thể tiếp nhận chỉ định.",
       );
     } finally {
       setIsSaving(false);
@@ -219,8 +218,9 @@ export function DiagnosticResultEditor({
             </div>
             <h2 className="text-title font-bold">{order.service}</h2>
             <p className="mt-1 text-caption text-muted">
-              {order.serviceCode} · {order.demographics} · Phòng khám{" "}
-              {order.room}
+              {order.serviceCode} · {order.demographics} · Phòng thực hiện:{" "}
+              {order.performingRoomName} {order.performingRoom} · Phòng khám chỉ
+              định: {order.room}
             </p>
             <dl className="mt-4 space-y-2 text-body">
               <div>
@@ -230,9 +230,7 @@ export function DiagnosticResultEditor({
               {order.instructions && (
                 <div>
                   <dt className="text-muted">Lưu ý thực hiện</dt>
-                  <dd className="whitespace-pre-wrap">
-                    {order.instructions}
-                  </dd>
+                  <dd className="whitespace-pre-wrap">{order.instructions}</dd>
                 </div>
               )}
             </dl>
@@ -252,7 +250,7 @@ export function DiagnosticResultEditor({
                 </div>
                 {!isReadOnly && (
                   <label className="block space-y-2 rounded-app-xl border border-dashed border-border-strong bg-background p-4 text-body font-medium">
-                    Chọn ảnh phiếu xét nghiệm / chụp chiếu
+                    Đính kèm ảnh kết quả (nếu có)
                     <Input
                       aria-label="Chọn ảnh kết quả"
                       type="file"
@@ -276,11 +274,7 @@ export function DiagnosticResultEditor({
                   images={order.images}
                   careSessionId={order.careSessionId}
                   disabled={isSaving}
-                  onRemove={
-                    isReadOnly
-                      ? undefined
-                      : removeImage
-                  }
+                  onRemove={isReadOnly ? undefined : removeImage}
                 />
                 {!order.images.length && (
                   <p className="text-body text-muted">Chưa có ảnh đính kèm.</p>
@@ -289,13 +283,13 @@ export function DiagnosticResultEditor({
               <label className="block space-y-2 text-body font-semibold">
                 Nhận xét / Kết luận
                 <Textarea
-                  value={conclusion}
+                  value={isReadOnly ? order.conclusion : conclusion}
                   readOnly={isReadOnly}
                   disabled={isSaving}
                   rows={5}
                   maxLength={10000}
                   className="read-only:bg-neutral-bg read-only:text-muted"
-                  placeholder="Nhập nhận xét hoặc kết luận kèm ảnh kết quả..."
+                  placeholder="Nhập chỉ số xét nghiệm, nhận xét hoặc kết luận..."
                   onChange={(event) => setConclusion(event.target.value)}
                 />
               </label>
