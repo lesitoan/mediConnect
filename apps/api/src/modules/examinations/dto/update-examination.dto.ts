@@ -62,6 +62,12 @@ export class ExaminationPrescriptionItemDto {
 }
 
 export class LabOrderDto {
+  @ApiPropertyOptional({ maxLength: 30 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  serviceCode?: string;
+
   @ApiProperty({ maxLength: 150 })
   @IsString()
   @IsNotEmpty()

@@ -82,7 +82,7 @@ export class SchedulesRepository {
           deletedAt: null,
           role: { name: 'DOCTOR', status: 'ACTIVE', deletedAt: null },
         },
-        specialty: { isActive: true },
+        specialty: { isActive: true, type: 'CLINICAL' },
       },
       include: { user: true },
       orderBy: { doctorCode: 'asc' },
@@ -625,7 +625,7 @@ export class SchedulesRepository {
           doctor: {
             isActive: true,
             user: { status: 'ACTIVE', deletedAt: null },
-            specialty: { isActive: true },
+            specialty: { isActive: true, type: 'CLINICAL' },
           },
         },
         careSessions: {
@@ -715,7 +715,7 @@ export class SchedulesRepository {
           doctor: {
             isActive: true,
             user: { status: 'ACTIVE', deletedAt: null },
-            specialty: { isActive: true },
+            specialty: { isActive: true, type: 'CLINICAL' },
           },
         },
         careSessions: {
@@ -746,7 +746,7 @@ export class SchedulesRepository {
           doctor: {
             isActive: true,
             user: { status: 'ACTIVE', deletedAt: null },
-            specialty: { isActive: true },
+            specialty: { isActive: true, type: 'CLINICAL' },
           },
         },
         careSessions: {
@@ -886,7 +886,7 @@ export class SchedulesRepository {
             + EXTRACT(MINUTE FROM s.ends_at AT TIME ZONE 'Asia/Ho_Chi_Minh') <= 1080
           AND s.starts_at >= ds.starts_at AND s.ends_at <= ds.ends_at
           AND s.is_blocked = false AND ds.status = 'PUBLISHED'
-          AND d.is_active = true AND sp.is_active = true AND u.status = 'ACTIVE' AND u.deleted_at IS NULL
+          AND d.is_active = true AND sp.is_active = true AND sp.type = 'CLINICAL' AND u.status = 'ACTIVE' AND u.deleted_at IS NULL
           AND r.name = 'DOCTOR' AND r.status = 'ACTIVE' AND r.deleted_at IS NULL
           ${input.query.specialtyId ? Prisma.sql`AND sp.id = ${input.query.specialtyId}::uuid` : Prisma.empty}
           ${input.query.doctorId ? Prisma.sql`AND d.id = ${input.query.doctorId}::uuid` : Prisma.empty}

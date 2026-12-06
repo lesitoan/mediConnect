@@ -19,6 +19,13 @@ import { ConsultationQueryDto } from './dto/patient/consultation-query.dto';
 import { MedicalRecordQueryDto } from './dto/patient/medical-record-query.dto';
 import { CreatePatientAllergyDto } from './dto/patient/create-patient-allergy.dto';
 
+type PatientLabResult = {
+  service: string;
+  result: string;
+  returnedAt: string | null;
+  images: { id: string; name: string; mimeType: string }[];
+};
+
 const CONSULTATION_CONTEXT_SELECT = {
   id: true,
   status: true,
@@ -121,7 +128,7 @@ function presentContext(session: ConsultationContext) {
 export class MedicalRecordsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly diagnosticFiles: DiagnosticResultFilesService,
+    private readonly files: DiagnosticResultFilesService,
   ) {}
 
   async listRecords(query: MedicalRecordQueryDto, user: CurrentUserDto) {
@@ -274,15 +281,20 @@ export class MedicalRecordsService {
       ...data
     } = consultation;
     const { patient, ...appointment } = careSession.appointment;
+    const labResults = this.presentLabResults(labOrderNotes);
     const extracted = this.extractStructuredLabData(labOrderNotes);
     return {
       ...data,
       labOrderNotes: this.sanitizeLabOrderNotes(labOrderNotes),
-      labResultNotes:
-        labResultNotes ?? this.extractLabResultNotes(labOrderNotes),
+      labResults,
       patientAdvice: extracted.patientAdvice,
       followUpReason: extracted.followUpReason,
       diagnosticFiles: extracted.diagnosticFiles,
+      labResultNotes: labResults.length
+        ? labResults
+            .map((entry) => `${entry.service}: ${entry.result}`)
+            .join('\n')
+        : labResultNotes?.trim() || null,
       appointment,
       patient: {
         ...patient,
@@ -316,7 +328,7 @@ export class MedicalRecordsService {
     }
     return {
       ...matched,
-      buffer: await this.diagnosticFiles.read(matched.id, matched.mimeType),
+      buffer: await this.files.read(matched.id, matched.mimeType),
     };
   }
 
@@ -362,11 +374,17 @@ export class MedicalRecordsService {
           ? data.followUpReason.trim()
           : null;
       const rawFiles = Array.isArray(data.resultFiles) ? data.resultFiles : [];
+      const publishedImageIds = new Set(
+        this.presentLabResults(raw).flatMap((result) =>
+          result.images.map((image) => image.id),
+        ),
+      );
       const diagnosticFiles = rawFiles.flatMap((entry) => {
         if (typeof entry !== 'object' || entry === null) return [];
         const record = entry as Record<string, unknown>;
         if (
           typeof record.id !== 'string' ||
+          !publishedImageIds.has(record.id) ||
           typeof record.name !== 'string' ||
           typeof record.mimeType !== 'string' ||
           typeof record.size !== 'number' ||
@@ -422,8 +440,23 @@ export class MedicalRecordsService {
     }
   }
 
-  private extractLabResultNotes(raw: string | null): string | null {
-    if (!raw) return null;
+  async readDiagnosticImage(id: string, fileId: string, user: CurrentUserDto) {
+    const record = await this.getConsultation(id, user);
+    const image = record.labResults
+      .flatMap((entry) => entry.images)
+      .find((entry) => entry.id === fileId);
+    if (!image)
+      throw new NotFoundException(
+        'Không tìm thấy ảnh kết quả đã trả trong hồ sơ của bạn.',
+      );
+    return {
+      ...image,
+      buffer: await this.files.read(image.id, image.mimeType),
+    };
+  }
+
+  private presentLabResults(raw: string | null): PatientLabResult[] {
+    if (!raw) return [];
     try {
       const parsed: unknown = JSON.parse(raw);
       if (
@@ -431,27 +464,58 @@ export class MedicalRecordsService {
         parsed === null ||
         Array.isArray(parsed)
       )
-        return null;
+        return [];
       const data = parsed as Record<string, unknown>;
-      const entries = Array.isArray(data.results)
-        ? (data.results as unknown[])
-            .map((entry) => {
-              if (typeof entry !== 'object' || entry === null) return '';
-              const record = entry as Record<string, unknown>;
-              const ref =
-                typeof record.orderRef === 'string'
-                  ? record.orderRef.trim()
-                  : '';
-              const result =
-                typeof record.result === 'string' ? record.result.trim() : '';
-              if (!result) return '';
-              return ref ? `${ref}: ${result}` : result;
-            })
-            .filter(Boolean)
+      const isRecord = (value: unknown): value is Record<string, unknown> =>
+        typeof value === 'object' && value !== null && !Array.isArray(value);
+      const orders = Array.isArray(data.orders)
+        ? data.orders.filter(isRecord)
         : [];
-      return entries.length ? entries.join('\n') : null;
+      const results = Array.isArray(data.results)
+        ? data.results.filter(isRecord)
+        : [];
+      return results.flatMap((entry): PatientLabResult[] => {
+        const ref = typeof entry.orderRef === 'string' ? entry.orderRef : '';
+        const order = orders.find(
+          (value) => value.orderRef === ref || value.service === ref,
+        );
+        if (order && order.status !== undefined && order.status !== 'COMPLETED')
+          return [];
+        const result =
+          typeof entry.result === 'string' ? entry.result.trim() : '';
+        const images = Array.isArray(entry.images)
+          ? entry.images
+              .filter(isRecord)
+              .flatMap((file) =>
+                typeof file.id === 'string' &&
+                typeof file.name === 'string' &&
+                typeof file.mimeType === 'string' &&
+                ['image/jpeg', 'image/png', 'image/webp'].includes(
+                  file.mimeType,
+                )
+                  ? [{ id: file.id, name: file.name, mimeType: file.mimeType }]
+                  : [],
+              )
+          : [];
+        if (!result && !images.length) return [];
+        const service =
+          typeof order?.service === 'string'
+            ? order.service
+            : ref && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(ref)
+              ? ref
+              : 'Kết quả CLS';
+        return [
+          {
+            service,
+            result,
+            images,
+            returnedAt:
+              typeof entry.returnedAt === 'string' ? entry.returnedAt : null,
+          },
+        ];
+      });
     } catch {
-      return null;
+      return [];
     }
   }
 

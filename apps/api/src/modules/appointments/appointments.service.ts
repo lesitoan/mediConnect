@@ -348,6 +348,7 @@ export class AppointmentsService {
       slot.doctorSchedule.status !== 'PUBLISHED' ||
       !slot.doctorSchedule.doctor.isActive ||
       !slot.doctorSchedule.doctor.specialty.isActive ||
+      slot.doctorSchedule.doctor.specialty.type === 'PARACLINICAL' ||
       slot.doctorSchedule.doctor.user.status !== 'ACTIVE' ||
       slot.doctorSchedule.doctor.user.deletedAt !== null ||
       slot.doctorSchedule.doctor.user.role?.name !== 'DOCTOR' ||

@@ -27,6 +27,7 @@ export interface HistoryCondition {
   isConfirmed: boolean;
 }
 export interface LabOrder {
+  serviceCode?: string;
   service: string;
   purpose: string;
   instructions: string;
@@ -49,6 +50,11 @@ export interface LabResultImage {
   orderRef: string;
 }
 export interface LabOrderItem {
+  serviceCode?: string;
+  category?: "LAB" | "IMAGING" | "FUNCTION";
+  performingSpecialtyId?: string;
+  performingRoom?: string;
+  performingRoomName?: string;
   orderRef: string;
   service: string;
   purpose: string;
@@ -65,6 +71,7 @@ export interface LabOrderItem {
   images: LabResultImage[];
 }
 export interface Examination {
+  labOrderInputs?: LabOrder[];
   id: string;
   appointmentCode?: string;
   updatedAt?: string;

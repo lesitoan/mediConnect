@@ -637,7 +637,7 @@ export class ReceptionService {
                   include: {
                     doctor: {
                       include: {
-                        specialty: { select: { isActive: true } },
+                        specialty: { select: { isActive: true, type: true } },
                         user: { select: { status: true, deletedAt: true } },
                       },
                     },
@@ -653,6 +653,7 @@ export class ReceptionService {
               slot.doctorSchedule.status !== DoctorScheduleStatus.PUBLISHED ||
               !slot.doctorSchedule.doctor.isActive ||
               !slot.doctorSchedule.doctor.specialty.isActive ||
+              slot.doctorSchedule.doctor.specialty.type === 'PARACLINICAL' ||
               slot.doctorSchedule.doctor.user.status !== UserStatus.ACTIVE ||
               slot.doctorSchedule.doctor.user.deletedAt !== null ||
               slot.doctorSchedule.doctor.id !== input.doctorId ||

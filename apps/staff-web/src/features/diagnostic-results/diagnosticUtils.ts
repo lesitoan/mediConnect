@@ -25,7 +25,6 @@ export function validateDiagnosticFiles(
 export function getCompletionError(order: DiagnosticOrder): string | null {
   if (order.status !== "IN_PROGRESS")
     return "Chỉ có thể hoàn tất chỉ định đang thực hiện.";
-  if (!order.images.length) return "Cần đính kèm ít nhất một ảnh kết quả.";
   if (!order.conclusion.trim())
     return "Nhập nhận xét hoặc kết luận trước khi hoàn tất.";
   return null;

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { ConsultationLabResults } from "@/features/medical-records/components/ConsultationLabResults";
 import { FileText, X } from "@/components/layout/icons";
 import {
-  fetchConsultationDiagnosticFileBlobUrl,
   parseConsultationPrescription,
   type ConsultationMedicalRecord,
 } from "@/features/medical-records/services/medicalRecordsService";
@@ -52,9 +52,6 @@ export default function ConsultationRecordModal({
     };
   }, []);
 
-  const [openingFileId, setOpeningFileId] = useState<string | null>(null);
-  const [fileError, setFileError] = useState<string | null>(null);
-
   const parsedPrescription = useMemo(
     () => parseConsultationPrescription(record?.prescription ?? null),
     [record?.prescription],
@@ -65,31 +62,9 @@ export default function ConsultationRecordModal({
     Boolean(parsedPrescription.fallbackText);
   const hasLabDetails = Boolean(
     record?.labOrderNotes?.trim() ||
-      record?.labResultNotes?.trim() ||
-      (record?.diagnosticFiles?.length ?? 0) > 0,
+    record?.labResultNotes?.trim() ||
+    (record?.labResults?.length ?? 0) > 0,
   );
-
-  const handleOpenDiagnosticFile = async (fileId: string) => {
-    if (!record || openingFileId) return;
-    setOpeningFileId(fileId);
-    setFileError(null);
-    try {
-      const url = await fetchConsultationDiagnosticFileBlobUrl(
-        record.id,
-        fileId,
-      );
-      window.open(url, "_blank", "noopener,noreferrer");
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch (openError: unknown) {
-      setFileError(
-        openError instanceof Error
-          ? openError.message
-          : "Không thể mở ảnh kết quả cận lâm sàng.",
-      );
-    } finally {
-      setOpeningFileId(null);
-    }
-  };
 
   return (
     <div
@@ -314,55 +289,13 @@ export default function ConsultationRecordModal({
             )}
 
             {hasLabDetails && (
-              <section className="rounded-2xl border border-blue-100 bg-white p-5">
-                <h3 className="text-base font-extrabold text-slate-900">
+              <section className="rounded-2xl border border-border bg-surface p-5">
+                <h3 className="text-base font-extrabold text-foreground">
                   Chỉ định và kết quả cận lâm sàng (CLS)
                 </h3>
-                {record.labOrderNotes?.trim() && (
-                  <div className="mt-3">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Dịch vụ đã chỉ định
-                    </p>
-                    <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">
-                      {record.labOrderNotes}
-                    </p>
-                  </div>
-                )}
-                {record.labResultNotes?.trim() && (
-                  <div className="mt-4">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Kết quả cận lâm sàng
-                    </p>
-                    <p className="mt-1 whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm leading-relaxed text-slate-700">
-                      {record.labResultNotes}
-                    </p>
-                  </div>
-                )}
-                {(record.diagnosticFiles?.length ?? 0) > 0 && (
-                  <div className="mt-4">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Hình ảnh kết quả đính kèm
-                    </p>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {record.diagnosticFiles?.map((file) => (
-                        <button
-                          key={file.id}
-                          type="button"
-                          disabled={openingFileId === file.id}
-                          onClick={() => void handleOpenDiagnosticFile(file.id)}
-                          className="rounded-full border border-blue-200 bg-blue-50 px-3.5 py-1.5 text-xs font-bold text-[#0A5A84] transition hover:bg-blue-100 disabled:opacity-60"
-                        >
-                          {openingFileId === file.id
-                            ? "Đang mở..."
-                            : `${file.orderRef ? `${file.orderRef} · ` : ""}${file.name}`}
-                        </button>
-                      ))}
-                    </div>
-                    {fileError && (
-                      <p className="mt-2 text-xs text-rose-600">{fileError}</p>
-                    )}
-                  </div>
-                )}
+                <div className="mt-3">
+                  <ConsultationLabResults record={record} />
+                </div>
               </section>
             )}
           </div>

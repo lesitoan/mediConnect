@@ -172,6 +172,7 @@ model Specialty {
   description     String?  @db.Text
   consultationFee Decimal? @map("consultation_fee") @db.Decimal(14, 2)
   isActive        Boolean  @default(true) @map("is_active")
+  type            SpecialtyType @default(CLINICAL)
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -684,6 +685,11 @@ model AuthSession {
   @@index([userId, createdAt])
   @@index([expiresAt])
   @@map("auth_sessions")
+}
+
+enum SpecialtyType {
+  CLINICAL
+  PARACLINICAL
 }
 
 enum AcademicTitle {

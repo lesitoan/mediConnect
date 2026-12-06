@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ConsultationLabResults } from "./ConsultationLabResults";
 import { useEffect, useMemo, useRef, useState } from "react";
 import PatientBreadcrumb from "@/components/layout/PatientBreadcrumb";
 import ConsultationRecordModal from "@/features/appointments/components/ConsultationRecordModal";
@@ -14,7 +15,6 @@ import {
 } from "@/features/profiles/services/patientProfileService";
 import { CLINIC_TIME_ZONE } from "@/lib/date/clinicDate";
 import {
-  fetchConsultationDiagnosticFileBlobUrl,
   getMyConsultation,
   getMyConsultations,
   parseConsultationPrescription,
@@ -23,10 +23,7 @@ import {
 } from "../services/medicalRecordsService";
 
 type HealthRecordTab =
-  | "VISITS"
-  | "PRESCRIPTIONS"
-  | "LAB_RESULTS"
-  | "ALLERGIES_HISTORY";
+  "VISITS" | "PRESCRIPTIONS" | "LAB_RESULTS" | "ALLERGIES_HISTORY";
 
 const DETAIL_FETCH_BATCH_SIZE = 10;
 
@@ -226,8 +223,13 @@ export default function HealthRecordPage() {
   };
 
   const handleApplyDateFilter = () => {
-    if ((startDateInput && !endDateInput) || (!startDateInput && endDateInput)) {
-      setDateFilterError("Vui lòng chọn đầy đủ cả ngày bắt đầu và ngày kết thúc.");
+    if (
+      (startDateInput && !endDateInput) ||
+      (!startDateInput && endDateInput)
+    ) {
+      setDateFilterError(
+        "Vui lòng chọn đầy đủ cả ngày bắt đầu và ngày kết thúc.",
+      );
       return;
     }
     if (startDateInput && endDateInput && startDateInput > endDateInput) {
@@ -301,11 +303,10 @@ export default function HealthRecordPage() {
 
   const detailedVisits = useMemo(
     () =>
-      consultations
-        .map((summary) => ({
-          summary,
-          detail: consultationDetails[summary.id] ?? null,
-        })),
+      consultations.map((summary) => ({
+        summary,
+        detail: consultationDetails[summary.id] ?? null,
+      })),
     [consultations, consultationDetails],
   );
 
@@ -327,7 +328,8 @@ export default function HealthRecordPage() {
       detailedVisits.filter(
         ({ detail }) =>
           Boolean(detail?.labOrderNotes?.trim()) ||
-          Boolean(detail?.labResultNotes?.trim()),
+          Boolean(detail?.labResultNotes?.trim()) ||
+          Boolean(detail?.labResults?.length),
       ),
     [detailedVisits],
   );
@@ -360,9 +362,7 @@ export default function HealthRecordPage() {
     return (
       <section className="patient-page flex items-center justify-center px-4 py-16">
         <div className="patient-page-panel w-full max-w-lg p-8 text-center sm:p-10">
-          <h1 className="patient-section-title">
-            Vui lòng đăng nhập
-          </h1>
+          <h1 className="patient-section-title">Vui lòng đăng nhập</h1>
           <p className="mt-3 text-sm text-slate-600">
             Bạn cần đăng nhập tài khoản bệnh nhân để xem Sổ khám bệnh điện tử và
             hồ sơ sức khỏe của mình.
@@ -618,10 +618,12 @@ export default function HealthRecordPage() {
                           detail?.prescription ?? null,
                         );
                         const hasPrescription =
-                          parsed.items.length > 0 || Boolean(parsed.fallbackText);
+                          parsed.items.length > 0 ||
+                          Boolean(parsed.fallbackText);
                         const hasLab =
                           Boolean(detail?.labOrderNotes?.trim()) ||
-                          Boolean(detail?.labResultNotes?.trim());
+                          Boolean(detail?.labResultNotes?.trim()) ||
+                          Boolean(detail?.labResults?.length);
 
                         return (
                           <article
@@ -648,7 +650,8 @@ export default function HealthRecordPage() {
                                   : "Chưa ghi nhận chẩn đoán chính"}
                               </p>
                               <p className="mt-1 text-xs text-slate-600">
-                                Bác sĩ phụ trách: <b>{summary.doctor.fullName}</b>
+                                Bác sĩ phụ trách:{" "}
+                                <b>{summary.doctor.fullName}</b>
                                 {summary.followUpDate
                                   ? ` · Tái khám dự kiến: ${formatDate(summary.followUpDate)}`
                                   : ""}
@@ -848,65 +851,9 @@ export default function HealthRecordPage() {
                             <summary className="cursor-pointer px-3.5 py-3 text-xs font-bold text-[#0A5A84] marker:text-[#0A5A84]">
                               Xem chỉ định, kết quả và tệp đính kèm
                             </summary>
-                            <div className="space-y-3 border-t border-slate-100 p-3.5">
-                              {detail?.labOrderNotes?.trim() && (
-                                <div>
-                                  <p className="text-[11px] font-bold uppercase text-slate-500">
-                                    Dịch vụ CLS đã chỉ định
-                                  </p>
-                                  <p className="mt-1 whitespace-pre-wrap text-xs text-slate-700">
-                                    {detail.labOrderNotes}
-                                  </p>
-                                </div>
-                              )}
-
-                              {detail?.labResultNotes?.trim() && (
-                                <div>
-                                  <p className="text-[11px] font-bold uppercase text-slate-500">
-                                    Kết quả cận lâm sàng
-                                  </p>
-                                  <p className="mt-1 whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 text-xs leading-relaxed text-slate-800">
-                                    {detail.labResultNotes}
-                                  </p>
-                                </div>
-                              )}
-
-                              {(detail?.diagnosticFiles?.length ?? 0) > 0 && (
-                                <div>
-                                  <p className="text-[11px] font-bold uppercase text-slate-500">
-                                    Hình ảnh kết quả đính kèm
-                                  </p>
-                                  <div className="mt-2 flex flex-wrap gap-2">
-                                    {detail?.diagnosticFiles?.map((file) => (
-                                      <button
-                                        key={file.id}
-                                        type="button"
-                                        onClick={() => {
-                                          void fetchConsultationDiagnosticFileBlobUrl(
-                                            summary.id,
-                                            file.id,
-                                          ).then((url) => {
-                                            window.open(
-                                              url,
-                                              "_blank",
-                                              "noopener,noreferrer",
-                                            );
-                                            setTimeout(
-                                              () => URL.revokeObjectURL(url),
-                                              60_000,
-                                            );
-                                          });
-                                        }}
-                                        className="rounded-full border border-blue-200 bg-white px-3 py-1.5 text-xs font-bold text-[#0A5A84] transition hover:bg-blue-50"
-                                      >
-                                        {file.orderRef
-                                          ? `${file.orderRef} · `
-                                          : ""}
-                                        {file.name}
-                                      </button>
-                                    ))}
-                                  </div>
-                                </div>
+                            <div className="border-t border-border p-4">
+                              {detail && (
+                                <ConsultationLabResults record={detail} />
                               )}
                             </div>
                           </details>
@@ -1145,10 +1092,7 @@ export default function HealthRecordPage() {
             </div>
 
             {allergyError && (
-              <p
-                role="alert"
-                className="mt-4 text-xs font-bold text-red-600"
-              >
+              <p role="alert" className="mt-4 text-xs font-bold text-red-600">
                 {allergyError}
               </p>
             )}
@@ -1176,4 +1120,3 @@ export default function HealthRecordPage() {
     </section>
   );
 }
-

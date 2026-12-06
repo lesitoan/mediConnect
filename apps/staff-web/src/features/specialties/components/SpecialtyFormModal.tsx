@@ -1,5 +1,5 @@
 "use client";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import toast from "react-hot-toast";
 import {
   Dialog,
@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/Select";
 import { getApiErrorMessage } from "@/lib/api/apiErrorMessage";
 import type {
   CreateSpecialtyInput,
@@ -35,6 +36,7 @@ export function SpecialtyFormModal({
     register,
     handleSubmit,
     setError,
+    control,
     formState: { isSubmitting, errors },
   } = useForm<CreateSpecialtyInput>({
     defaultValues: {
@@ -43,8 +45,10 @@ export function SpecialtyFormModal({
       roomCode: specialty?.roomCode ?? "",
       description: specialty?.description ?? "",
       consultationFee: specialty?.consultationFee ?? "",
+      type: specialty?.type ?? "CLINICAL",
     },
   });
+  const isParaclinical = useWatch({ control, name: "type" }) === "PARACLINICAL";
   const onSubmit = handleSubmit(async (values) => {
     try {
       const changes: CreateSpecialtyInput = {
@@ -52,13 +56,17 @@ export function SpecialtyFormModal({
         code: values.code.trim(),
         roomCode: values.roomCode.trim(),
         description: values.description?.trim() || null,
-        consultationFee: values.consultationFee.trim(),
+        consultationFee: isParaclinical
+          ? null
+          : (values.consultationFee?.trim() ?? ""),
+        ...(!specialty ? { type: values.type } : {}),
       };
       if (
         !changes.name ||
         !changes.code ||
         !changes.roomCode ||
-        !/^[1-9]\d{0,11}$/.test(changes.consultationFee)
+        (!isParaclinical &&
+          !/^[1-9]\d{0,11}$/.test(changes.consultationFee ?? ""))
       )
         throw new Error(
           "Nhập đủ tên, mã khoa, mã phòng và phí khám nguyên đồng lớn hơn 0 (tối đa 12 chữ số).",
@@ -99,6 +107,13 @@ export function SpecialtyFormModal({
             className="grid gap-4 p-5 sm:grid-cols-2"
           >
             <label className="space-y-1.5 text-caption font-semibold sm:col-span-2">
+              Loại phòng
+              <Select disabled={Boolean(specialty)} {...register("type")}>
+                <option value="CLINICAL">Chuyên khoa khám</option>
+                <option value="PARACLINICAL">Phòng cận lâm sàng</option>
+              </Select>
+            </label>
+            <label className="space-y-1.5 text-caption font-semibold sm:col-span-2">
               Tên chuyên khoa
               <Input required maxLength={255} {...register("name")} />
             </label>
@@ -110,16 +125,18 @@ export function SpecialtyFormModal({
               Mã phòng
               <Input required maxLength={20} {...register("roomCode")} />
             </label>
-            <label className="space-y-1.5 text-caption font-semibold sm:col-span-2">
-              Phí khám (VND)
-              <Input
-                required
-                inputMode="numeric"
-                maxLength={12}
-                pattern="[1-9][0-9]{0,11}"
-                {...register("consultationFee")}
-              />
-            </label>
+            {!isParaclinical && (
+              <label className="space-y-1.5 text-caption font-semibold sm:col-span-2">
+                Phí khám (VND)
+                <Input
+                  required
+                  inputMode="numeric"
+                  maxLength={12}
+                  pattern="[1-9][0-9]{0,11}"
+                  {...register("consultationFee")}
+                />
+              </label>
+            )}
             <label className="space-y-1.5 text-caption font-semibold sm:col-span-2">
               Mô tả
               <Textarea maxLength={10000} {...register("description")} />

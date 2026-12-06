@@ -55,7 +55,7 @@ const ADMIN_SELECT = {
 
 const ACTIVE_DOCTOR_WHERE = {
   isActive: true,
-  specialty: { isActive: true },
+  specialty: { isActive: true, type: 'CLINICAL' },
   user: {
     status: UserStatus.ACTIVE,
     deletedAt: null,

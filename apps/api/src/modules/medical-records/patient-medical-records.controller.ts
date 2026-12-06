@@ -30,6 +30,20 @@ import { MedicalRecordsService } from './medical-records.service';
 export class PatientMedicalRecordsController {
   constructor(private readonly records: MedicalRecordsService) {}
 
+  @Get('consultations/:id/diagnostic-images/:fileId')
+  @Header('Cache-Control', 'private, no-store')
+  async readDiagnosticImage(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('fileId', new ParseUUIDPipe({ version: '4' })) fileId: string,
+    @CurrentUser() user: CurrentUserDto,
+  ) {
+    const image = await this.records.readDiagnosticImage(id, fileId, user);
+    return new StreamableFile(image.buffer, {
+      type: image.mimeType,
+      disposition: 'inline',
+    });
+  }
+
   @Get('medical-records')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Xem tiền sử bệnh và dị ứng của chính mình' })
