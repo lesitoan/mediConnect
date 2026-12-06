@@ -34,6 +34,15 @@ export type ConsultationSummary = {
   } | null;
 };
 
+export type ConsultationDiagnosticFile = {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  uploadedAt: string;
+  orderRef: string;
+};
+
 export type ConsultationMedicalRecord = {
   id: string;
   careSessionId: string;
@@ -41,6 +50,9 @@ export type ConsultationMedicalRecord = {
   prescription: ConsultationPrescriptionItem[] | string | null;
   labOrderNotes: string | null;
   labResultNotes: string | null;
+  patientAdvice?: string | null;
+  followUpReason?: string | null;
+  diagnosticFiles?: ConsultationDiagnosticFile[];
   followUpDate: string | null;
   startedAt: string | null;
   completedAt: string | null;
@@ -84,6 +96,24 @@ const API_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ||
   "http://localhost:4000/api/v1";
 const CONSULTATION_PAGE_SIZE = 50;
+
+export async function fetchConsultationDiagnosticFileBlobUrl(
+  consultationId: string,
+  fileId: string,
+): Promise<string> {
+  const response = await authenticatedFetch(
+    `/me/consultations/${encodeURIComponent(consultationId)}/files/${encodeURIComponent(fileId)}`,
+    { credentials: "include" },
+  );
+  if (!response.ok) {
+    throw new MedicalRecordsApiError(
+      "Không thể tải tệp kết quả cận lâm sàng.",
+      response.status,
+    );
+  }
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
+}
 
 export class MedicalRecordsApiError extends Error {
   constructor(

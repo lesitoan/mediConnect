@@ -8,32 +8,27 @@ import { clearSession, type SessionUser } from "@/features/auth/useAuth";
 import { logoutPatient } from "@/features/auth/services/authService";
 import NotificationsBell from "@/features/notifications/components/NotificationsBell";
 import { openAiChat } from "./aiChat";
+import BrandLogo from "./BrandLogo";
+import { PATIENT_NAV_ITEMS } from "./patientNavigation";
 import {
-  Asterisk,
+  Ambulance,
   ChevronDown,
   LogOut,
   Menu,
   PhoneCall,
-  Plus,
-  Shield,
   X,
 } from "./icons";
 
-const NAV_ITEMS: { label: string; href: string; ai?: boolean }[] = [
-  { label: "Trang chủ", href: "/" },
-  { label: "Đặt lịch khám", href: "/dat-lich" },
-  { label: "Hồ sơ sức khỏe", href: "/ho-so-suc-khoe" },
-  { label: "Lịch sử & Lịch hẹn", href: "/lich-su-lich-hen" },
-  { label: "Trợ lý AI", href: "/tro-ly-ai", ai: true },
-  { label: "Hướng dẫn", href: "/huong-dan" },
-];
+const NAV_ITEMS = PATIENT_NAV_ITEMS;
 
 // Khung full chiều ngang, chỉ chừa lề nhỏ hai bên
 const wrap = "w-full px-4 sm:px-6 lg:px-10 2xl:px-16";
 
 const linkCls = (active: boolean) =>
-  `text-[13px] font-semibold transition ${
-    active ? "text-[#0A5A84]" : "text-slate-700 hover:text-[#0A5A84]"
+  `whitespace-nowrap rounded-lg px-2.5 py-2 text-xs font-semibold uppercase transition ${
+    active
+      ? "bg-blue-50 text-[#174A8F]"
+      : "text-slate-700 hover:bg-slate-50 hover:text-[#174A8F]"
   }`;
 
 function initials(name: string) {
@@ -79,115 +74,39 @@ export default function AuthedHeader({ user }: { user: SessionUser }) {
   };
 
   return (
-    <header className="sticky top-0 z-50 w-full bg-white shadow-sm">
+    <div className="sticky top-0 z-50">
       {/* Thanh trên */}
-      <div className="border-b border-slate-100 bg-[#F6FAFE]">
-        <div className={`${wrap} flex h-10 items-center justify-between text-xs text-slate-600`}>
+      <div className="border-b border-[#123E78] bg-[#174A8F]">
+        <div className={`${wrap} flex h-10 items-center text-sm text-white`}>
           <div className="flex items-center gap-5">
             <span className="flex items-center gap-1.5">
-              <PhoneCall className="h-3.5 w-3.5 text-[#0A5A84]" />
+              <PhoneCall className="h-3.5 w-3.5 text-white" />
               <span className="hidden sm:inline">Hotline:</span>
-              <a href="tel:1900986868" className="font-bold text-slate-800">
+              <a href="tel:1900986868" className="font-bold text-white">
                 1900 986 868
               </a>
             </span>
             <span className="hidden items-center gap-1.5 md:flex">
-              <Asterisk className="h-3.5 w-3.5 text-red-600" />
+              <Ambulance className="h-4 w-4 text-white" />
               Cấp cứu 24/7:
-              <a href="tel:19008896" className="font-bold text-red-600">
+              <a href="tel:19008896" className="font-bold text-white">
                 1900 8896
               </a>
             </span>
-            <span className="hidden items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-[11px] font-bold text-[#0A5A84] lg:flex">
-              <Shield className="h-3 w-3" />
-              Bảo mật SSL 256-bit
-            </span>
           </div>
 
-          <div className="flex items-center gap-5">
-            <NotificationsBell />
-
-            {/* Tài khoản */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setMenuOpen((v) => !v)}
-                className="flex items-center gap-2.5"
-                aria-haspopup="menu"
-                aria-expanded={menuOpen}
-              >
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#2B6CB0] to-[#0A5A84] text-[11px] font-bold text-white ring-2 ring-white">
-                  {initials(user.fullName)}
-                </span>
-                <span className="hidden text-left leading-tight sm:block">
-                  <span className="block text-[11px] font-bold text-slate-800">
-                    {user.fullName}
-                  </span>
-                  <span className="block text-[10px] font-bold text-[#2B6CB0]">
-                    {user.pid ?? "Tài khoản bệnh nhân"}
-                  </span>
-                </span>
-                <ChevronDown className="hidden h-3.5 w-3.5 text-slate-400 sm:block" />
-              </button>
-
-              {menuOpen && (
-                <>
-                  <button
-                    type="button"
-                    aria-label="Đóng menu"
-                    className="fixed inset-0 z-40 cursor-default"
-                    onClick={() => setMenuOpen(false)}
-                  />
-                  <div
-                    role="menu"
-                    className="absolute right-0 top-full z-50 mt-2 w-52 rounded-xl border border-slate-100 bg-white p-2 shadow-lg"
-                  >
-                    <Link
-                      href="/ho-so-ca-nhan"
-                      role="menuitem"
-                      onClick={() => setMenuOpen(false)}
-                      className="block rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-[#0A5A84]"
-                    >
-                      Hồ sơ cá nhân
-                    </Link>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={handleLogout}
-                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50"
-                    >
-                      <LogOut className="h-4 w-4" />
-                      Đăng xuất
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
         </div>
       </div>
 
       {/* Thanh chính */}
-      <div className="border-b border-slate-100">
+      <header className="border-b border-slate-100 bg-white shadow-sm">
         <div className={`${wrap} flex h-[68px] items-center justify-between gap-4`}>
-          <Link href="/" className="flex shrink-0 items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#2B6CB0] text-white shadow">
-              <Plus className="h-5 w-5" strokeWidth={3} />
-            </span>
-            <span className="leading-none">
-              <span className="block text-lg font-extrabold text-[#0A5A84]">
-                MEDICONNECT
-              </span>
-              <span className="mt-0.5 block text-[10px] font-bold uppercase tracking-wider text-[#0A5A84]">
-                Clinic Portal
-              </span>
-            </span>
-          </Link>
+          <BrandLogo />
 
           {/* Menu giữa: flex-1 + justify-evenly để dàn đều */}
-          <nav className="hidden flex-1 items-center justify-evenly px-4 xl:flex 2xl:px-10">
+          <nav className="hidden flex-1 items-center justify-evenly gap-1 px-1 lg:flex 2xl:gap-3 2xl:px-6">
             {NAV_ITEMS.map((item) =>
-              item.ai ? (
+              item.isAiTrigger ? (
                 <button
                   key={item.href}
                   type="button"
@@ -210,17 +129,88 @@ export default function AuthedHeader({ user }: { user: SessionUser }) {
           </nav>
 
           <div className="flex shrink-0 items-center gap-2">
-            <Link
-              href="/dat-lich"
-              className="hidden rounded-full bg-[#0A5A84] px-5 py-2.5 text-xs font-bold text-white shadow transition hover:bg-[#08486B] sm:block"
-            >
-              Đặt khám mới
-            </Link>
+            <NotificationsBell />
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setMenuOpen((value) => !value)}
+                aria-label={`Tài khoản: ${user.fullName}`}
+                className="flex items-center gap-2 rounded-full text-slate-700"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+              >
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#2B6CB0] to-[#0A5A84] text-[11px] font-bold text-white ring-2 ring-[#D7E8F4]">
+                  {initials(user.fullName)}
+                </span>
+                <span className="hidden max-w-36 text-left leading-tight sm:block">
+                  <span className="block truncate text-[11px] font-bold text-slate-800">
+                    {user.fullName}
+                  </span>
+                  <span className="block truncate text-[10px] font-medium text-slate-500">
+                    {user.pid ?? "Tài khoản bệnh nhân"}
+                  </span>
+                </span>
+                <ChevronDown className="hidden h-3.5 w-3.5 text-slate-500 sm:block" />
+              </button>
+
+              {menuOpen && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Đóng menu tài khoản"
+                    className="fixed inset-0 z-40 cursor-default"
+                    onClick={() => setMenuOpen(false)}
+                  />
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full z-50 mt-2 w-56 rounded-xl border border-slate-100 bg-white p-2 shadow-lg"
+                  >
+                    <Link
+                      href="/ho-so-ca-nhan"
+                      role="menuitem"
+                      onClick={() => setMenuOpen(false)}
+                      className="block rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-[#0A5A84]"
+                    >
+                      Hồ sơ cá nhân
+                    </Link>
+                    <Link
+                      href="/lich-su-lich-hen"
+                      role="menuitem"
+                      onClick={() => setMenuOpen(false)}
+                      className="block rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-[#0A5A84]"
+                    >
+                      Lịch sử &amp; Lịch hẹn
+                    </Link>
+                    <Link
+                      href="/ho-so-suc-khoe"
+                      role="menuitem"
+                      onClick={() => setMenuOpen(false)}
+                      className="block rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-[#0A5A84]"
+                    >
+                      Hồ sơ sức khỏe
+                    </Link>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleLogout}
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      Đăng xuất
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+
             <button
               type="button"
               aria-label="Mở menu"
+              aria-expanded={mobileOpen}
+              aria-controls="patient-main-menu"
               onClick={() => setMobileOpen((v) => !v)}
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 text-slate-700 xl:hidden"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 text-slate-700 lg:hidden"
             >
               {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
@@ -228,9 +218,12 @@ export default function AuthedHeader({ user }: { user: SessionUser }) {
         </div>
 
         {mobileOpen && (
-          <nav className="border-t border-slate-100 bg-white px-4 py-2 xl:hidden">
+          <nav
+            id="patient-main-menu"
+            className="border-t border-slate-100 bg-white px-4 py-2 lg:hidden"
+          >
             {NAV_ITEMS.map((item) =>
-              item.ai ? (
+              item.isAiTrigger ? (
                 <button
                   key={item.href}
                   type="button"
@@ -255,16 +248,9 @@ export default function AuthedHeader({ user }: { user: SessionUser }) {
                 </Link>
               ),
             )}
-            <Link
-              href="/dat-lich"
-              onClick={() => setMobileOpen(false)}
-              className="my-3 block rounded-full bg-[#0A5A84] py-2.5 text-center text-xs font-bold text-white"
-            >
-              Đặt khám mới
-            </Link>
           </nav>
         )}
-      </div>
-    </header>
+      </header>
+    </div>
   );
 }

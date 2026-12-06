@@ -3,10 +3,8 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import PatientBreadcrumb from "@/components/layout/PatientBreadcrumb";
-import SecurityNotice from "@/components/layout/SecurityNotice";
 import ConsultationRecordModal from "@/features/appointments/components/ConsultationRecordModal";
 import { useAuth } from "@/features/auth/useAuth";
-import { ageOf, dobVN } from "@/features/profiles/data";
 import {
   createPatientAllergy,
   getPatientMedicalRecords,
@@ -16,6 +14,7 @@ import {
 } from "@/features/profiles/services/patientProfileService";
 import { CLINIC_TIME_ZONE } from "@/lib/date/clinicDate";
 import {
+  fetchConsultationDiagnosticFileBlobUrl,
   getMyConsultation,
   getMyConsultations,
   parseConsultationPrescription,
@@ -61,23 +60,6 @@ function formatDateTime(value: string | null) {
   }).format(new Date(value));
 }
 
-function getInitials(name: string) {
-  return name
-    .trim()
-    .split(/\s+/)
-    .slice(-2)
-    .map((part) => part[0] ?? "")
-    .join("")
-    .toUpperCase();
-}
-
-function getGenderLabel(gender: PatientProfile["gender"]) {
-  if (gender === "MALE") return "Nam";
-  if (gender === "FEMALE") return "Nữ";
-  if (gender === "OTHER") return "Khác";
-  return "Chưa cập nhật";
-}
-
 function getSeverityLabel(severity: PatientMedicalRecord["severity"]) {
   if (severity === "SEVERE") return "Nặng";
   if (severity === "MODERATE") return "Trung bình";
@@ -109,6 +91,7 @@ export default function HealthRecordPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [startDateInput, setStartDateInput] = useState("");
   const [endDateInput, setEndDateInput] = useState("");
+  const [isDateFilterOpen, setIsDateFilterOpen] = useState(false);
   const [appliedDateRange, setAppliedDateRange] = useState<{
     startDate?: string;
     endDate?: string;
@@ -264,6 +247,7 @@ export default function HealthRecordPage() {
     setSearchQuery("");
     setStartDateInput("");
     setEndDateInput("");
+    setIsDateFilterOpen(false);
     setDateFilterError(null);
     if (appliedDateRange.startDate || appliedDateRange.endDate) {
       setIsLoading(true);
@@ -338,15 +322,6 @@ export default function HealthRecordPage() {
       .filter((entry) => entry.hasContent);
   }, [detailedVisits]);
 
-  const totalMedicationItems = useMemo(
-    () =>
-      prescriptionEntries.reduce(
-        (sum, entry) => sum + (entry.parsed.items.length || 1),
-        0,
-      ),
-    [prescriptionEntries],
-  );
-
   const labEntries = useMemo(
     () =>
       detailedVisits.filter(
@@ -379,23 +354,13 @@ export default function HealthRecordPage() {
     });
   }, [detailedVisits, searchQuery]);
 
-  const latestVisit = consultations[0] ?? null;
-  const latestVisitDetail = latestVisit
-    ? (consultationDetails[latestVisit.id] ?? null)
-    : null;
-  const latestPrescription = useMemo(
-    () =>
-      parseConsultationPrescription(latestVisitDetail?.prescription ?? null),
-    [latestVisitDetail?.prescription],
-  );
-
   if (!ready) return <div className="min-h-[70vh]" aria-hidden="true" />;
 
   if (!user) {
     return (
-      <section className="bg-[#F6FAFE] py-20">
-        <div className="mx-auto max-w-lg rounded-2xl bg-white p-10 text-center shadow-[0_6px_24px_rgba(10,90,132,0.08)]">
-          <h1 className="text-xl font-extrabold text-slate-900">
+      <section className="patient-page flex items-center justify-center px-4 py-16">
+        <div className="patient-page-panel w-full max-w-lg p-8 text-center sm:p-10">
+          <h1 className="patient-section-title">
             Vui lòng đăng nhập
           </h1>
           <p className="mt-3 text-sm text-slate-600">
@@ -404,7 +369,7 @@ export default function HealthRecordPage() {
           </p>
           <Link
             href="/login?next=%2Fho-so-suc-khoe"
-            className="mt-6 inline-flex rounded-full bg-[#0A5A84] px-7 py-3 text-xs font-bold text-white transition hover:bg-[#08486B]"
+            className="mt-6 inline-flex rounded-full bg-[#0A5A84] px-7 py-3 text-sm font-bold text-white transition hover:bg-[#08486B]"
           >
             Đăng nhập
           </Link>
@@ -413,59 +378,28 @@ export default function HealthRecordPage() {
     );
   }
 
-  const age = profile ? ageOf(profile.dateOfBirth) : null;
   const hasActiveFilter =
     searchQuery.trim().length > 0 ||
     Boolean(appliedDateRange.startDate) ||
     Boolean(appliedDateRange.endDate);
-
   return (
-    <section className="bg-gradient-to-b from-[#EAF3FD] to-[#F6FAFE] pb-16">
+    <section className="patient-page">
       <PatientBreadcrumb currentPage="health-record" />
 
-      <div className="w-full px-4 sm:px-6 lg:px-10 2xl:px-16">
-        <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
+      <div className="patient-page-container pb-16 pt-5">
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#0A5A84]">
-              Sổ khám bệnh điện tử MediConnect
+            <h1 className="patient-page-title">Hồ sơ sức khỏe</h1>
+            <p className="patient-page-description mt-2">
+              Lịch sử khám, đơn thuốc, kết quả và cảnh báo sức khỏe của bạn.
             </p>
-            <h1 className="mt-1 text-3xl font-extrabold text-[#102B55] md:text-4xl">
-              Hồ Sơ Sức Khỏe
-            </h1>
-            <p className="mt-2 max-w-3xl text-xs leading-relaxed text-slate-500">
-              Tổng hợp toàn bộ lịch sử khám bệnh đã hoàn tất, chẩn đoán xác
-              định, đơn thuốc điện tử, kết quả cận lâm sàng (CLS), tiền sử dị
-              ứng và bệnh lý của bạn.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <Link
-              href="/ho-so-ca-nhan"
-              className="rounded-full border border-[#0A5A84] bg-white px-5 py-2.5 text-xs font-bold text-[#0A5A84] transition hover:bg-blue-50"
-            >
-              Thông tin cá nhân &amp; Bảo mật
-            </Link>
-            <Link
-              href="/dat-lich"
-              className="rounded-full bg-[#0A5A84] px-5 py-2.5 text-xs font-bold text-white shadow transition hover:bg-[#08486B]"
-            >
-              Đặt lịch khám mới
-            </Link>
           </div>
         </div>
 
         {isLoading ? (
-          <div className="mt-6 space-y-4">
-            <div className="h-36 animate-pulse rounded-2xl bg-white/80" />
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-              {Array.from({ length: 4 }).map((_, index) => (
-                <div
-                  key={index}
-                  className="h-36 animate-pulse rounded-2xl bg-white/80"
-                />
-              ))}
-            </div>
-            <div className="h-72 animate-pulse rounded-2xl bg-white/80" />
+          <div className="mt-5 space-y-4">
+            <div className="h-12 animate-pulse rounded-xl bg-white/80" />
+            <div className="h-64 animate-pulse rounded-2xl bg-white/80" />
           </div>
         ) : loadError || !profile ? (
           <div className="mt-6 rounded-2xl bg-white p-10 text-center shadow-[0_6px_24px_rgba(10,90,132,0.08)]">
@@ -485,155 +419,7 @@ export default function HealthRecordPage() {
           </div>
         ) : (
           <div className="mt-6 space-y-6">
-            <div className="grid gap-5 lg:grid-cols-[1.05fr_1.35fr]">
-              <article className="overflow-hidden rounded-2xl border border-[#DCECF8] bg-white shadow-[0_6px_24px_rgba(10,90,132,0.08)]">
-                <div className="h-1.5 bg-gradient-to-r from-[#0A5A84] to-[#5AB3E3]" />
-                <div className="p-5 sm:p-6">
-                  <div className="flex flex-wrap items-center gap-4">
-                    <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#2B6CB0] to-[#0A5A84] text-xl font-extrabold text-white shadow">
-                      {getInitials(profile.fullName)}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-[#0A5A84]">
-                          Mã BN: {profile.patientCode}
-                        </span>
-                        {allergies.length > 0 && (
-                          <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-bold text-red-700">
-                            Cảnh báo: {allergies.length} dị ứng
-                          </span>
-                        )}
-                      </div>
-                      <h2 className="mt-1.5 truncate text-xl font-extrabold uppercase text-[#102B55]">
-                        {profile.fullName}
-                      </h2>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        {getGenderLabel(profile.gender)}
-                        {age !== null
-                          ? ` · ${age} tuổi (${dobVN(profile.dateOfBirth)})`
-                          : ""}
-                      </p>
-                    </div>
-                  </div>
-
-                  <dl className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 text-xs sm:grid-cols-3">
-                    <div>
-                      <dt className="text-[11px] text-slate-500">
-                        Số điện thoại
-                      </dt>
-                      <dd className="mt-0.5 font-bold text-slate-800">
-                        {profile.phone ?? "Chưa cập nhật"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-[11px] text-slate-500">CCCD</dt>
-                      <dd className="mt-0.5 font-bold text-slate-800">
-                        {profile.nationalId ?? "Chưa cập nhật"}
-                      </dd>
-                    </div>
-                    <div className="col-span-2 sm:col-span-1">
-                      <dt className="text-[11px] text-slate-500">
-                        Liên hệ khẩn cấp
-                      </dt>
-                      <dd className="mt-0.5 font-bold text-slate-800">
-                        {profile.emergencyContactName ?? "Chưa cập nhật"}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-              </article>
-
-              <article className="overflow-hidden rounded-2xl border border-[#DCECF8] bg-white p-5 shadow-[0_6px_24px_rgba(10,90,132,0.08)] sm:p-6">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-base font-extrabold text-[#102B55]">
-                    Lần khám gần nhất
-                  </h2>
-                  {latestVisit && (
-                    <span className="rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700">
-                      Đã hoàn tất · {formatDate(latestVisit.completedAt ?? latestVisit.startedAt)}
-                    </span>
-                  )}
-                </div>
-
-                {latestVisit ? (
-                  <div className="mt-4 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <span className="inline-block rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-[#0A5A84]">
-                          {latestVisit.specialty.name}
-                          {latestVisitDetail?.room
-                            ? ` · Phòng ${latestVisitDetail.room}`
-                            : ""}
-                        </span>
-                        <p className="mt-1.5 text-lg font-extrabold text-[#102B55]">
-                          {latestVisit.doctor.fullName}
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          Mã phiếu: #{latestVisit.appointmentCode}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenConsultation(latestVisit.id)}
-                        className="rounded-full bg-[#0A5A84] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#08486B]"
-                      >
-                        Xem hồ sơ chi tiết
-                      </button>
-                    </div>
-
-                    <div className="rounded-xl border border-blue-100 bg-[#EEF4FB] p-4">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        Chẩn đoán xác định
-                      </p>
-                      <p className="mt-1 text-sm font-extrabold text-[#0A5A84]">
-                        {latestVisit.primaryDiagnosis
-                          ? `${latestVisit.primaryDiagnosis.diagnosisName}${latestVisit.primaryDiagnosis.diagnosisCode ? ` (${latestVisit.primaryDiagnosis.diagnosisCode})` : ""}`
-                          : "Chưa ghi nhận chẩn đoán chính"}
-                      </p>
-                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
-                        {latestPrescription.items.length > 0 && (
-                          <span>
-                            Đơn thuốc: <b>{latestPrescription.items.length} thuốc</b>
-                          </span>
-                        )}
-                        {latestVisitDetail?.labResultNotes && (
-                          <span>Có kết quả cận lâm sàng</span>
-                        )}
-                        {latestVisit.followUpDate && (
-                          <span>
-                            Hẹn tái khám:{" "}
-                            <b className="text-[#0A5A84]">
-                              {formatDate(latestVisit.followUpDate)}
-                            </b>
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="mt-6 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center">
-                    <p className="text-sm font-bold text-slate-700">
-                      Chưa có phiên khám nào đã hoàn tất
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Sau khi bác sĩ hoàn tất khám và khóa hồ sơ, chẩn đoán, đơn
-                      thuốc và kết quả CLS sẽ xuất hiện tại đây.
-                    </p>
-                    <Link
-                      href="/dat-lich"
-                      className="mt-4 inline-flex rounded-full bg-[#0A5A84] px-5 py-2 text-xs font-bold text-white transition hover:bg-[#08486B]"
-                    >
-                      Đặt lịch khám ngay
-                    </Link>
-                  </div>
-                )}
-              </article>
-            </div>
-
             <div>
-              <h2 className="text-lg font-extrabold text-[#102B55]">
-                Danh mục Sổ khám bệnh điện tử
-              </h2>
               {(appliedDateRange.startDate || appliedDateRange.endDate) && (
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-[#0A5A84]">
                   <span>
@@ -650,188 +436,162 @@ export default function HealthRecordPage() {
                   </button>
                 </div>
               )}
-              <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div
+                role="group"
+                aria-label="Danh mục hồ sơ sức khỏe"
+                className="mt-4 flex min-w-0 overflow-x-auto border-b border-[#DCECF8]"
+              >
                 <button
                   type="button"
                   onClick={() => setActiveTab("VISITS")}
-                  className={`flex flex-col rounded-2xl border p-5 text-left transition ${
+                  aria-pressed={activeTab === "VISITS"}
+                  aria-controls="health-record-content"
+                  id="health-record-tab-visits"
+                  className={`flex min-w-[10rem] flex-1 items-center justify-between gap-3 whitespace-nowrap border-b-2 border-r border-r-white px-4 py-3 text-left text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0A5A84] sm:min-w-0 sm:px-5 ${
                     activeTab === "VISITS"
-                      ? "border-[#0A5A84] bg-white shadow-[0_8px_24px_rgba(10,90,132,0.14)] ring-1 ring-[#0A5A84]"
-                      : "border-[#DCECF8] bg-white hover:border-[#0A5A84]/50"
+                      ? "border-b-[#0A5A84] bg-blue-100 text-[#0A5A84]"
+                      : "border-b-transparent bg-blue-50 text-[#0A5A84] hover:bg-blue-100"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold uppercase text-[#0A5A84]">
-                      Bệnh án
-                    </span>
-                    <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-[#0A5A84]">
-                      {consultations.length} lượt khám
-                    </span>
-                  </div>
-                  <p className="mt-3 text-base font-extrabold text-slate-900">
-                    Lịch sử khám &amp; Chẩn đoán
-                  </p>
-                  <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-                    Tổng hợp toàn bộ ca khám đã hoàn tất, mã ICD, ghi chú lâm
-                    sàng và lịch hẹn tái khám.
-                  </p>
+                  <span>Lịch sử khám</span>
+                  <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-[#0A5A84] ring-1 ring-blue-200">
+                    {consultations.length}
+                  </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setActiveTab("PRESCRIPTIONS")}
-                  className={`flex flex-col rounded-2xl border p-5 text-left transition ${
+                  aria-pressed={activeTab === "PRESCRIPTIONS"}
+                  aria-controls="health-record-content"
+                  id="health-record-tab-prescriptions"
+                  className={`flex min-w-[10rem] flex-1 items-center justify-between gap-3 whitespace-nowrap border-b-2 border-r border-r-white px-4 py-3 text-left text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-700 sm:min-w-0 sm:px-5 ${
                     activeTab === "PRESCRIPTIONS"
-                      ? "border-[#0A5A84] bg-white shadow-[0_8px_24px_rgba(10,90,132,0.14)] ring-1 ring-[#0A5A84]"
-                      : "border-[#DCECF8] bg-white hover:border-[#0A5A84]/50"
+                      ? "border-b-amber-700 bg-amber-100 text-amber-900"
+                      : "border-b-transparent bg-amber-50 text-amber-900 hover:bg-amber-100"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold uppercase text-amber-700">
-                      Toa thuốc
-                    </span>
-                    <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-700">
-                      {isLoadingDetails
-                        ? "Đang tải..."
-                        : `${prescriptionEntries.length} đơn thuốc`}
-                    </span>
-                  </div>
-                  <p className="mt-3 text-base font-extrabold text-slate-900">
-                    Đơn thuốc điện tử
-                  </p>
-                  <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-                    {totalMedicationItems > 0
-                      ? `Gồm ${totalMedicationItems} mục thuốc kèm liều dùng, tần suất và hướng dẫn sử dụng.`
-                      : "Chi tiết thuốc bác sĩ kê toa, liều dùng và hướng dẫn theo từng ca khám."}
-                  </p>
+                  <span>Đơn thuốc</span>
+                  <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">
+                    {isLoadingDetails ? "…" : prescriptionEntries.length}
+                  </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setActiveTab("LAB_RESULTS")}
-                  className={`flex flex-col rounded-2xl border p-5 text-left transition ${
+                  aria-pressed={activeTab === "LAB_RESULTS"}
+                  aria-controls="health-record-content"
+                  id="health-record-tab-lab_results"
+                  className={`flex min-w-[10rem] flex-1 items-center justify-between gap-3 whitespace-nowrap border-b-2 border-r border-r-white px-4 py-3 text-left text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-700 sm:min-w-0 sm:px-5 ${
                     activeTab === "LAB_RESULTS"
-                      ? "border-[#0A5A84] bg-white shadow-[0_8px_24px_rgba(10,90,132,0.14)] ring-1 ring-[#0A5A84]"
-                      : "border-[#DCECF8] bg-white hover:border-[#0A5A84]/50"
+                      ? "border-b-emerald-700 bg-emerald-100 text-emerald-900"
+                      : "border-b-transparent bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold uppercase text-emerald-700">
-                      Cận lâm sàng
-                    </span>
-                    <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
-                      {isLoadingDetails
-                        ? "Đang tải..."
-                        : `${labEntries.length} phiên CLS`}
-                    </span>
-                  </div>
-                  <p className="mt-3 text-base font-extrabold text-slate-900">
-                    Kết quả xét nghiệm &amp; CLS
-                  </p>
-                  <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-                    Chỉ định xét nghiệm, chẩn đoán hình ảnh, thăm dò chức năng
-                    và kết luận trả về.
-                  </p>
+                  <span>Cận lâm sàng</span>
+                  <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-200">
+                    {isLoadingDetails ? "…" : labEntries.length}
+                  </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setActiveTab("ALLERGIES_HISTORY")}
-                  className={`flex flex-col rounded-2xl border p-5 text-left transition ${
+                  aria-pressed={activeTab === "ALLERGIES_HISTORY"}
+                  aria-controls="health-record-content"
+                  id="health-record-tab-allergies_history"
+                  className={`flex min-w-[10rem] flex-1 items-center justify-between gap-3 whitespace-nowrap border-b-2 border-r border-r-white px-4 py-3 text-left text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-rose-700 sm:min-w-0 sm:px-5 ${
                     activeTab === "ALLERGIES_HISTORY"
-                      ? "border-[#0A5A84] bg-white shadow-[0_8px_24px_rgba(10,90,132,0.14)] ring-1 ring-[#0A5A84]"
-                      : "border-[#DCECF8] bg-white hover:border-[#0A5A84]/50"
+                      ? "border-b-rose-700 bg-rose-100 text-rose-900"
+                      : "border-b-transparent bg-rose-50 text-rose-900 hover:bg-rose-100"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`text-xs font-bold uppercase ${allergies.length > 0 ? "text-red-600" : "text-slate-600"}`}
-                    >
-                      Cảnh báo y khoa
-                    </span>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                        allergies.length > 0
-                          ? "bg-red-50 text-red-700"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {allergies.length} dị ứng · {medicalHistory.length} bệnh sử
-                    </span>
-                  </div>
-                  <p className="mt-3 text-base font-extrabold text-slate-900">
-                    Dị ứng &amp; Tiền sử bệnh lý
-                  </p>
-                  <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-500">
-                    {allergies.length > 0
-                      ? `Dị ứng ghi nhận: ${allergies.map((item) => item.name).join(", ")}.`
-                      : "Khai báo dị ứng thuốc, thực phẩm và theo dõi tiền sử bệnh mạn tính."}
-                  </p>
+                  <span>Dị ứng &amp; bệnh sử</span>
+                  <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-rose-800 ring-1 ring-rose-200">
+                    {allergies.length + medicalHistory.length}
+                  </span>
                 </button>
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#DCECF8] bg-white p-5 shadow-[0_6px_24px_rgba(10,90,132,0.06)] sm:p-6">
+            <div
+              id="health-record-content"
+              role="region"
+              aria-labelledby={`health-record-tab-${activeTab.toLowerCase()}`}
+              className="rounded-2xl border border-[#DCECF8] bg-white p-4 shadow-[0_6px_24px_rgba(10,90,132,0.06)] sm:p-5"
+            >
               {activeTab === "VISITS" && (
                 <div>
-                  <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-100 pb-4">
-                    <div>
-                      <h3 className="text-lg font-extrabold text-[#102B55]">
-                        Lịch sử khám &amp; Chẩn đoán ({filteredVisits.length})
-                      </h3>
-                      <p className="mt-1 text-xs text-slate-500">
-                        Chọn bất kỳ ca khám nào để xem đầy đủ chẩn đoán, ghi chú
-                        lâm sàng, đơn thuốc và kết quả CLS.
-                      </p>
-                    </div>
+                  <div className="border-b border-slate-100 pb-3">
+                    <h3 className="text-base font-extrabold text-[#102B55]">
+                      Lịch sử khám ({filteredVisits.length})
+                    </h3>
                   </div>
 
-                  <div className="mt-4 grid gap-3 md:grid-cols-[minmax(220px,1.5fr)_160px_160px_auto]">
-                    <input
-                      value={searchQuery}
-                      onChange={(event) => setSearchQuery(event.target.value)}
-                      placeholder="Tìm theo chẩn đoán, mã ICD, bác sĩ, chuyên khoa, mã phiếu..."
-                      aria-label="Tìm kiếm hồ sơ khám"
-                      className={INPUT_CLASS}
-                    />
-                    <input
-                      type="date"
-                      value={startDateInput}
-                      onChange={(event) => {
-                        setStartDateInput(event.target.value);
-                        setDateFilterError(null);
-                      }}
-                      aria-label="Từ ngày"
-                      className={INPUT_CLASS}
-                    />
-                    <input
-                      type="date"
-                      value={endDateInput}
-                      onChange={(event) => {
-                        setEndDateInput(event.target.value);
-                        setDateFilterError(null);
-                      }}
-                      aria-label="Đến ngày"
-                      className={INPUT_CLASS}
-                    />
-                    <div className="flex gap-2">
+                  <div className="mt-4 space-y-3">
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <input
+                        value={searchQuery}
+                        onChange={(event) => setSearchQuery(event.target.value)}
+                        placeholder="Tìm chẩn đoán, bác sĩ hoặc mã phiếu"
+                        aria-label="Tìm kiếm hồ sơ khám"
+                        className={`${INPUT_CLASS} min-w-0 flex-1`}
+                      />
                       <button
                         type="button"
-                        onClick={handleApplyDateFilter}
-                        className="rounded-xl bg-[#0A5A84] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#08486B]"
+                        onClick={() => setIsDateFilterOpen((isOpen) => !isOpen)}
+                        aria-expanded={isDateFilterOpen}
+                        aria-controls="health-record-date-filters"
+                        className="shrink-0 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
                       >
-                        Lọc ngày
+                        {isDateFilterOpen ? "Ẩn bộ lọc ngày" : "Lọc theo ngày"}
                       </button>
                       {(hasActiveFilter || startDateInput || endDateInput) && (
                         <button
                           type="button"
                           onClick={handleClearFilters}
-                          className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
+                          className="shrink-0 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
                         >
                           Xóa lọc
                         </button>
                       )}
                     </div>
+
+                    {isDateFilterOpen && (
+                      <div
+                        id="health-record-date-filters"
+                        className="grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-[1fr_1fr_auto]"
+                      >
+                        <input
+                          type="date"
+                          value={startDateInput}
+                          onChange={(event) => {
+                            setStartDateInput(event.target.value);
+                            setDateFilterError(null);
+                          }}
+                          aria-label="Từ ngày"
+                          className={INPUT_CLASS}
+                        />
+                        <input
+                          type="date"
+                          value={endDateInput}
+                          onChange={(event) => {
+                            setEndDateInput(event.target.value);
+                            setDateFilterError(null);
+                          }}
+                          aria-label="Đến ngày"
+                          className={INPUT_CLASS}
+                        />
+                        <button
+                          type="button"
+                          onClick={handleApplyDateFilter}
+                          className="rounded-xl bg-[#0A5A84] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#08486B]"
+                        >
+                          Áp dụng
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {dateFilterError && (
@@ -924,13 +684,9 @@ export default function HealthRecordPage() {
               {activeTab === "PRESCRIPTIONS" && (
                 <div>
                   <div className="border-b border-slate-100 pb-4">
-                    <h3 className="text-lg font-extrabold text-[#102B55]">
+                    <h3 className="text-base font-extrabold text-[#102B55]">
                       Đơn thuốc điện tử ({prescriptionEntries.length})
                     </h3>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Toàn bộ đơn thuốc đã được bác sĩ kê và khóa sau mỗi ca
-                      khám.
-                    </p>
                   </div>
 
                   {isLoadingDetails ? (
@@ -974,53 +730,68 @@ export default function HealthRecordPage() {
                             </button>
                           </div>
 
-                          {parsed.items.length > 0 ? (
-                            <div className="mt-3 space-y-2.5">
-                              {parsed.items.map((item, index) => (
-                                <div
-                                  key={item.id ?? `${summary.id}-${index}`}
-                                  className="rounded-xl border border-slate-200 bg-white p-3.5"
-                                >
-                                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                                    <p className="text-xs font-extrabold text-[#102B55]">
-                                      {index + 1}. {item.name}
-                                      {item.strength ? ` (${item.strength})` : ""}
-                                    </p>
-                                    <div className="flex flex-wrap gap-2 text-[11px] font-bold text-[#0A5A84]">
-                                      {item.quantity !== undefined && (
-                                        <span className="rounded-full bg-blue-50 px-2.5 py-0.5">
-                                          SL: {item.quantity}
-                                        </span>
-                                      )}
-                                      {item.days !== undefined && (
-                                        <span className="rounded-full bg-blue-50 px-2.5 py-0.5">
-                                          {item.days} ngày
-                                        </span>
+                          <details className="mt-3 rounded-xl border border-slate-200 bg-white">
+                            <summary className="cursor-pointer px-3.5 py-3 text-xs font-bold text-[#0A5A84] marker:text-[#0A5A84]">
+                              {parsed.items.length > 0
+                                ? `Xem chi tiết ${parsed.items.length} thuốc`
+                                : "Xem nội dung đơn thuốc"}
+                            </summary>
+                            <div className="border-t border-slate-100 p-3.5">
+                              {parsed.items.length > 0 ? (
+                                <div className="space-y-2.5">
+                                  {parsed.items.map((item, index) => (
+                                    <div
+                                      key={item.id ?? `${summary.id}-${index}`}
+                                      className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5"
+                                    >
+                                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                        <p className="text-xs font-extrabold text-[#102B55]">
+                                          {index + 1}. {item.name}
+                                          {item.strength
+                                            ? ` (${item.strength})`
+                                            : ""}
+                                        </p>
+                                        <div className="flex flex-wrap gap-2 text-[11px] font-bold text-[#0A5A84]">
+                                          {item.quantity !== undefined && (
+                                            <span className="rounded-full bg-blue-50 px-2.5 py-0.5">
+                                              SL: {item.quantity}
+                                            </span>
+                                          )}
+                                          {item.days !== undefined && (
+                                            <span className="rounded-full bg-blue-50 px-2.5 py-0.5">
+                                              {item.days} ngày
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                      <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
+                                        {item.dose && (
+                                          <span>Liều: {item.dose}</span>
+                                        )}
+                                        {item.route && (
+                                          <span>Đường dùng: {item.route}</span>
+                                        )}
+                                        {item.frequency && (
+                                          <span>
+                                            Tần suất: {item.frequency}
+                                          </span>
+                                        )}
+                                      </div>
+                                      {item.instructions && (
+                                        <p className="mt-1.5 whitespace-pre-wrap text-xs text-slate-700">
+                                          Hướng dẫn: {item.instructions}
+                                        </p>
                                       )}
                                     </div>
-                                  </div>
-                                  <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
-                                    {item.dose && <span>Liều: {item.dose}</span>}
-                                    {item.route && (
-                                      <span>Đường dùng: {item.route}</span>
-                                    )}
-                                    {item.frequency && (
-                                      <span>Tần suất: {item.frequency}</span>
-                                    )}
-                                  </div>
-                                  {item.instructions && (
-                                    <p className="mt-1.5 whitespace-pre-wrap text-xs text-slate-700">
-                                      Hướng dẫn: {item.instructions}
-                                    </p>
-                                  )}
+                                  ))}
                                 </div>
-                              ))}
+                              ) : (
+                                <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
+                                  {parsed.fallbackText}
+                                </p>
+                              )}
                             </div>
-                          ) : (
-                            <p className="mt-3 whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
-                              {parsed.fallbackText}
-                            </p>
-                          )}
+                          </details>
                         </article>
                       ))}
                     </div>
@@ -1031,13 +802,9 @@ export default function HealthRecordPage() {
               {activeTab === "LAB_RESULTS" && (
                 <div>
                   <div className="border-b border-slate-100 pb-4">
-                    <h3 className="text-lg font-extrabold text-[#102B55]">
+                    <h3 className="text-base font-extrabold text-[#102B55]">
                       Chỉ định &amp; Kết quả cận lâm sàng ({labEntries.length})
                     </h3>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Tổng hợp xét nghiệm, chẩn đoán hình ảnh và kết quả đã trả
-                      về trong hồ sơ khám.
-                    </p>
                   </div>
 
                   {isLoadingDetails ? (
@@ -1077,27 +844,72 @@ export default function HealthRecordPage() {
                             </button>
                           </div>
 
-                          {detail?.labOrderNotes?.trim() && (
-                            <div className="mt-3">
-                              <p className="text-[11px] font-bold uppercase text-slate-500">
-                                Dịch vụ CLS đã chỉ định
-                              </p>
-                              <p className="mt-1 whitespace-pre-wrap text-xs text-slate-700">
-                                {detail.labOrderNotes}
-                              </p>
-                            </div>
-                          )}
+                          <details className="mt-3 rounded-xl border border-slate-200 bg-white">
+                            <summary className="cursor-pointer px-3.5 py-3 text-xs font-bold text-[#0A5A84] marker:text-[#0A5A84]">
+                              Xem chỉ định, kết quả và tệp đính kèm
+                            </summary>
+                            <div className="space-y-3 border-t border-slate-100 p-3.5">
+                              {detail?.labOrderNotes?.trim() && (
+                                <div>
+                                  <p className="text-[11px] font-bold uppercase text-slate-500">
+                                    Dịch vụ CLS đã chỉ định
+                                  </p>
+                                  <p className="mt-1 whitespace-pre-wrap text-xs text-slate-700">
+                                    {detail.labOrderNotes}
+                                  </p>
+                                </div>
+                              )}
 
-                          {detail?.labResultNotes?.trim() && (
-                            <div className="mt-3">
-                              <p className="text-[11px] font-bold uppercase text-slate-500">
-                                Kết quả cận lâm sàng
-                              </p>
-                              <p className="mt-1 whitespace-pre-wrap rounded-xl border border-slate-200 bg-white p-3.5 text-xs leading-relaxed text-slate-800">
-                                {detail.labResultNotes}
-                              </p>
+                              {detail?.labResultNotes?.trim() && (
+                                <div>
+                                  <p className="text-[11px] font-bold uppercase text-slate-500">
+                                    Kết quả cận lâm sàng
+                                  </p>
+                                  <p className="mt-1 whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 text-xs leading-relaxed text-slate-800">
+                                    {detail.labResultNotes}
+                                  </p>
+                                </div>
+                              )}
+
+                              {(detail?.diagnosticFiles?.length ?? 0) > 0 && (
+                                <div>
+                                  <p className="text-[11px] font-bold uppercase text-slate-500">
+                                    Hình ảnh kết quả đính kèm
+                                  </p>
+                                  <div className="mt-2 flex flex-wrap gap-2">
+                                    {detail?.diagnosticFiles?.map((file) => (
+                                      <button
+                                        key={file.id}
+                                        type="button"
+                                        onClick={() => {
+                                          void fetchConsultationDiagnosticFileBlobUrl(
+                                            summary.id,
+                                            file.id,
+                                          ).then((url) => {
+                                            window.open(
+                                              url,
+                                              "_blank",
+                                              "noopener,noreferrer",
+                                            );
+                                            setTimeout(
+                                              () => URL.revokeObjectURL(url),
+                                              60_000,
+                                            );
+                                          });
+                                        }}
+                                        className="rounded-full border border-blue-200 bg-white px-3 py-1.5 text-xs font-bold text-[#0A5A84] transition hover:bg-blue-50"
+                                      >
+                                        {file.orderRef
+                                          ? `${file.orderRef} · `
+                                          : ""}
+                                        {file.name}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
                             </div>
-                          )}
+                          </details>
                         </article>
                       ))}
                     </div>
@@ -1109,12 +921,11 @@ export default function HealthRecordPage() {
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
                     <div>
-                      <h3 className="text-lg font-extrabold text-[#102B55]">
+                      <h3 className="text-base font-extrabold text-[#102B55]">
                         Dị ứng &amp; Tiền sử bệnh lý
                       </h3>
                       <p className="mt-1 text-xs text-slate-500">
-                        Thông tin quan trọng giúp bác sĩ đối chiếu an toàn khi
-                        khám và kê đơn thuốc.
+                        Thông tin cần lưu ý khi khám và kê đơn.
                       </p>
                     </div>
                     <button
@@ -1225,10 +1036,6 @@ export default function HealthRecordPage() {
             </div>
           </div>
         )}
-      </div>
-
-      <div className="mx-auto mt-10 max-w-7xl px-4">
-        <SecurityNotice />
       </div>
 
       {modalConsultationId && (

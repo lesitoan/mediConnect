@@ -31,10 +31,8 @@ export function ExaminationManagementView() {
     EXAMINATION_FILTERS,
     "replace",
   );
-  const { items, open, update, transition, refetch } = useExaminations(
-    Boolean(filters.visit),
-    filters.date || undefined,
-  );
+  const { items, isLoading, open, update, transition, refetch } =
+    useExaminations(Boolean(filters.visit), filters.date || undefined);
   const setSelectedId = async (id: string | null) => {
     const item = items.find(
       (value) => value.id === id || value.appointmentCode === id,
@@ -44,7 +42,8 @@ export function ExaminationManagementView() {
       item &&
       ["CALLED", "WAITING_RESULTS"].includes(item.status) &&
       !(await open(item.id))
-    ) return;
+    )
+      return;
     setFilter("visit", item?.id ?? id ?? "");
   };
   const selected = items.find(
@@ -67,7 +66,9 @@ export function ExaminationManagementView() {
           item={selected}
           onBack={() => setSelectedId(null)}
           onUpdate={(changes) => update(selected.id, changes)}
-          onTransition={(action, values) => transition(selected.id, action, values)}
+          onTransition={(action, values) =>
+            transition(selected.id, action, values)
+          }
           onCompleted={() => {
             router.push("/examinations");
             refetch(true);
@@ -114,7 +115,8 @@ export function ExaminationManagementView() {
                     {current.patientName}
                   </p>
                   <p className="mt-1 text-caption text-muted">
-                    {current.appointmentCode || current.id} · {current.queueNumber} · {current.room}
+                    {current.appointmentCode || current.id} ·{" "}
+                    {current.queueNumber} · {current.room}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">
@@ -222,7 +224,14 @@ export function ExaminationManagementView() {
           </section>
           <div>
             <section className="overflow-hidden rounded-app-xl border border-border bg-surface">
-              {!filtered.length ? (
+              {isLoading && !items.length ? (
+                <p
+                  role="status"
+                  className="p-8 text-center text-body text-muted"
+                >
+                  Đang tải danh sách phiên khám...
+                </p>
+              ) : !filtered.length ? (
                 <Empty
                   title="Không tìm thấy phiên khám"
                   description="Thử thay đổi từ khóa, ngày hoặc trạng thái."
@@ -282,7 +291,9 @@ export function ExaminationManagementView() {
                                 className="px-0 text-caption font-medium text-primary"
                                 onClick={() => setSelectedId(item.id)}
                               >
-                                {item.status === "COMPLETED"
+                                {["COMPLETED", "WAITING_PAYMENT", "INCOMPLETE"].includes(
+                                  item.status,
+                                )
                                   ? "Xem phiên khám"
                                   : item.status === "WAITING_RESULTS"
                                     ? "Xem KQ & Tiếp tục →"

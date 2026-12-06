@@ -156,11 +156,11 @@ export default function NotificationsBell() {
         aria-label="Thông báo"
         aria-haspopup="dialog"
         aria-expanded={isOpen}
-        className="relative flex items-center justify-center rounded-full p-1 text-slate-600 transition hover:text-[#0A5A84]"
+        className="relative flex items-center justify-center rounded-full p-1.5 text-[#174A8F] transition hover:bg-blue-50 hover:text-[#0A5A84]"
       >
         <Bell className="h-4 w-4" />
         {unreadCount > 0 && (
-          <span className="absolute -right-1.5 -top-1 flex min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-bold leading-4 text-white ring-2 ring-[#F6FAFE]">
+          <span           className="absolute -right-1.5 -top-1 flex min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-bold leading-4 text-white ring-2 ring-white">
             {unreadCount > 99 ? "99+" : unreadCount}
           </span>
         )}

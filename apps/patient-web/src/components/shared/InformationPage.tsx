@@ -1,4 +1,4 @@
-import Link from "next/link";
+import PatientBreadcrumb from "@/components/layout/PatientBreadcrumb";
 
 type InformationPageProps = {
   title: string;
@@ -12,23 +12,23 @@ export default function InformationPage({
   sections,
 }: InformationPageProps) {
   return (
-    <section className="bg-[#F6FAFE] px-4 py-12 md:py-16">
-      <div className="mx-auto max-w-4xl rounded-3xl bg-white p-6 shadow-[0_6px_24px_rgba(10,90,132,0.08)] md:p-10">
-        <Link href="/" className="text-xs font-bold text-[#0A5A84] hover:underline">
-          Về trang chủ
-        </Link>
-        <h1 className="mt-5 text-3xl font-extrabold text-slate-900">{title}</h1>
-        <p className="mt-3 text-sm leading-7 text-slate-600">{description}</p>
-        <div className="mt-8 space-y-6">
-          {sections.map((section) => (
-            <section key={section.title}>
-              <h2 className="text-lg font-extrabold text-[#0A5A84]">{section.title}</h2>
-              <p className="mt-2 whitespace-pre-line text-sm leading-7 text-slate-600">
-                {section.body}
-              </p>
-            </section>
-          ))}
-        </div>
+    <section className="patient-page">
+      <PatientBreadcrumb currentLabel={title} />
+      <div className="patient-page-container py-8 md:py-10">
+        <article className="patient-page-panel mx-auto max-w-4xl p-6 md:p-10">
+          <h1 className="patient-page-title">{title}</h1>
+          <p className="patient-page-description mt-3">{description}</p>
+          <div className="mt-8 space-y-6">
+            {sections.map((section) => (
+              <section key={section.title}>
+                <h2 className="patient-section-title">{section.title}</h2>
+                <p className="mt-2 whitespace-pre-line text-sm leading-7 text-slate-600">
+                  {section.body}
+                </p>
+              </section>
+            ))}
+          </div>
+        </article>
       </div>
     </section>
   );

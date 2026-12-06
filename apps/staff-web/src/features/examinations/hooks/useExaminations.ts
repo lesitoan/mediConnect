@@ -105,7 +105,7 @@ export function useExaminations(isPaused = false, date?: string) {
     let shouldRefetch = false;
     return updateExamination(item?.careSessionId ?? id, {
       ...changes,
-      updatedAt: item?.updatedAt,
+      updatedAt: changes.updatedAt ?? item?.updatedAt,
     })
       .then((value) => {
         setItems((previous) =>

@@ -1,4 +1,18 @@
 import type { Examination } from "./types/examinationTypes";
+
+export function removeSavedDraftChanges(
+  draft: Partial<Examination>,
+  saved: Partial<Examination>,
+): Partial<Examination> {
+  return Object.fromEntries(
+    Object.entries(draft).filter(
+      ([key, value]) =>
+        !Object.hasOwn(saved, key) ||
+        !Object.is(value, saved[key as keyof Examination]),
+    ),
+  );
+}
+
 export function filterExaminations(
   items: Examination[],
   filters: { search: string; status: string; date: string },

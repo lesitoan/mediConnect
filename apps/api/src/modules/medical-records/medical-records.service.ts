@@ -13,6 +13,7 @@ import {
 } from '../../generated/prisma/client';
 import { PermissionEnum } from '../authentication/constants/permissions.constant';
 import { PrismaService } from '../database/services/prisma.service';
+import { DiagnosticResultFilesService } from '../diagnostic-results/diagnostic-result-files.service';
 import { CurrentUserDto } from '../users/dto/responses/current-user.dto';
 import { ConsultationQueryDto } from './dto/patient/consultation-query.dto';
 import { MedicalRecordQueryDto } from './dto/patient/medical-record-query.dto';
@@ -118,7 +119,10 @@ function presentContext(session: ConsultationContext) {
 
 @Injectable()
 export class MedicalRecordsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly diagnosticFiles: DiagnosticResultFilesService,
+  ) {}
 
   async listRecords(query: MedicalRecordQueryDto, user: CurrentUserDto) {
     this.assertPatient(user);
@@ -270,11 +274,15 @@ export class MedicalRecordsService {
       ...data
     } = consultation;
     const { patient, ...appointment } = careSession.appointment;
+    const extracted = this.extractStructuredLabData(labOrderNotes);
     return {
       ...data,
       labOrderNotes: this.sanitizeLabOrderNotes(labOrderNotes),
       labResultNotes:
         labResultNotes ?? this.extractLabResultNotes(labOrderNotes),
+      patientAdvice: extracted.patientAdvice,
+      followUpReason: extracted.followUpReason,
+      diagnosticFiles: extracted.diagnosticFiles,
       appointment,
       patient: {
         ...patient,
@@ -283,6 +291,109 @@ export class MedicalRecordsService {
       ...presentContext(careSession),
       followUpDate: followUpDate?.toISOString().slice(0, 10) ?? null,
     };
+  }
+
+  async readConsultationDiagnosticFile(
+    consultationId: string,
+    fileId: string,
+    user: CurrentUserDto,
+  ) {
+    const consultation = await this.prisma.consultation.findFirst({
+      where: { ...this.consultationWhere(user), id: consultationId },
+      select: { labOrderNotes: true },
+    });
+    if (!consultation) {
+      throw new NotFoundException(
+        'Không tìm thấy hồ sơ khám đã hoàn tất của bạn.',
+      );
+    }
+    const { diagnosticFiles } = this.extractStructuredLabData(
+      consultation.labOrderNotes,
+    );
+    const matched = diagnosticFiles.find((file) => file.id === fileId);
+    if (!matched) {
+      throw new NotFoundException('Không tìm thấy tệp kết quả cận lâm sàng.');
+    }
+    return {
+      ...matched,
+      buffer: await this.diagnosticFiles.read(matched.id, matched.mimeType),
+    };
+  }
+
+  private extractStructuredLabData(raw: string | null): {
+    patientAdvice: string | null;
+    followUpReason: string | null;
+    diagnosticFiles: Array<{
+      id: string;
+      name: string;
+      mimeType: string;
+      size: number;
+      uploadedAt: string;
+      orderRef: string;
+    }>;
+  } {
+    if (!raw) {
+      return {
+        patientAdvice: null,
+        followUpReason: null,
+        diagnosticFiles: [],
+      };
+    }
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (
+        typeof parsed !== 'object' ||
+        parsed === null ||
+        Array.isArray(parsed)
+      ) {
+        return {
+          patientAdvice: null,
+          followUpReason: null,
+          diagnosticFiles: [],
+        };
+      }
+      const data = parsed as Record<string, unknown>;
+      const patientAdvice =
+        typeof data.patientAdvice === 'string' && data.patientAdvice.trim()
+          ? data.patientAdvice.trim()
+          : null;
+      const followUpReason =
+        typeof data.followUpReason === 'string' && data.followUpReason.trim()
+          ? data.followUpReason.trim()
+          : null;
+      const rawFiles = Array.isArray(data.resultFiles) ? data.resultFiles : [];
+      const diagnosticFiles = rawFiles.flatMap((entry) => {
+        if (typeof entry !== 'object' || entry === null) return [];
+        const record = entry as Record<string, unknown>;
+        if (
+          typeof record.id !== 'string' ||
+          typeof record.name !== 'string' ||
+          typeof record.mimeType !== 'string' ||
+          typeof record.size !== 'number' ||
+          typeof record.uploadedAt !== 'string'
+        ) {
+          return [];
+        }
+        return [
+          {
+            id: record.id,
+            name: record.name,
+            mimeType: record.mimeType,
+            size: record.size,
+            uploadedAt: record.uploadedAt,
+            orderRef:
+              typeof record.orderRef === 'string' ? record.orderRef : '',
+          },
+        ];
+      });
+      return { patientAdvice, followUpReason, diagnosticFiles };
+    } catch {
+      return {
+        patientAdvice: null,
+        followUpReason: null,
+        diagnosticFiles: [],
+      };
+    }
   }
 
   private sanitizeLabOrderNotes(raw: string | null): string | null {

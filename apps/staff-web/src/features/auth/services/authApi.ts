@@ -98,14 +98,6 @@ export const authApi = baseApi.injectEndpoints({
       }),
       transformResponse: (response: ApiResponse<{ message: string }>) =>
         response.data || { message: "Đăng xuất thành công" },
-      async onQueryStarted(_input, { dispatch, queryFulfilled }) {
-        try {
-          await queryFulfilled;
-          dispatch(baseApi.util.resetApiState());
-        } catch {
-          // Keep the current session visible when logout fails.
-        }
-      },
     }),
 
     forgotPassword: build.mutation<OtpChallengeData, ForgotPasswordInput>({

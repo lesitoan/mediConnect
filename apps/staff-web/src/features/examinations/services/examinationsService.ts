@@ -19,6 +19,7 @@ interface ApiExamination {
   demographics: string | null;
   queueNumber: string | null;
   room: string | null;
+  specialtyCode?: string;
   date: string | null;
   shift: string | null;
   status: Examination["status"];
@@ -69,6 +70,14 @@ export class ExaminationApiError extends Error {
 
 function unwrap<T>(response: { data: ApiSuccess<T> }) {
   return response.data.data;
+}
+
+export async function getPrescriptionOptions(signal?: AbortSignal): Promise<{ name: string; strength: string; route: string }[]> {
+  try {
+    return unwrap(await axiosClient.get<ApiSuccess<{ name: string; strength: string; route: string }[]>>("/examinations/prescription-options", { signal }));
+  } catch (error) {
+    throw toError(error);
+  }
 }
 
 export function mapExamination(item: ApiExamination): Examination {
@@ -289,6 +298,22 @@ export async function completeExamination(id: string, expectedUpdatedAt: string)
   try {
     await axiosClient.post<ApiSuccess<unknown>>(`/queues/${id}/complete`, { expectedUpdatedAt });
     return getExamination(id);
+  } catch (error) {
+    throw toError(error);
+  }
+}
+
+export async function confirmExaminationMedicalRecord(
+  careSessionId: string,
+  recordId: string,
+  expectedUpdatedAt: string,
+): Promise<Examination> {
+  try {
+    await axiosClient.post<ApiSuccess<unknown>>(
+      `/examinations/${careSessionId}/medical-records/${recordId}/confirm`,
+      { expectedUpdatedAt },
+    );
+    return getExamination(careSessionId);
   } catch (error) {
     throw toError(error);
   }

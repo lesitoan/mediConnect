@@ -69,6 +69,17 @@ const APPOINTMENT_INCLUDE = {
       address: true,
     },
   },
+  invoices: {
+    where: { status: 'OPEN' },
+    select: {
+      id: true,
+      totalAmount: true,
+      transactions: {
+        where: { transactionType: 'PAYMENT', status: 'SUCCESS' },
+        select: { amount: true },
+      },
+    },
+  },
   careSessions: {
     where: { status: { in: [...LISTED_SESSION_STATUSES] } },
     orderBy: { appointmentSlot: { startsAt: 'asc' } },
@@ -203,7 +214,14 @@ export class ReceptionService {
     ] = await this.prisma.$transaction([
       this.prisma.appointment.findMany({
         where,
-        include: APPOINTMENT_INCLUDE,
+        include: {
+          ...APPOINTMENT_INCLUDE,
+          careSessions: {
+            where: sessionWhere,
+            orderBy: { appointmentSlot: { startsAt: 'asc' } },
+            include: APPOINTMENT_INCLUDE.careSessions.include,
+          },
+        },
         orderBy: { createdAt: 'desc' },
         skip: (query.page - 1) * pageSize,
         take: pageSize,
@@ -337,6 +355,7 @@ export class ReceptionService {
               where: { id },
               include: {
                 careSessions: {
+                  orderBy: { appointmentSlot: { startsAt: 'asc' } },
                   include: { appointmentSlot: true },
                 },
               },
@@ -347,7 +366,10 @@ export class ReceptionService {
               throw new ConflictException('Appointment is cancelled');
             if (appointment.status === AppointmentStatus.PENDING_RESOLUTION)
               throw new ConflictException('Appointment is pending resolution');
-            const session = appointment.careSessions[0];
+            const session =
+              appointment.careSessions.find(
+                (item) => item.status === CareSessionStatus.SCHEDULED,
+              ) ?? appointment.careSessions[0];
             if (!session)
               throw new ConflictException('Appointment session not found');
             if (
@@ -379,7 +401,13 @@ export class ReceptionService {
                 'Chỉ có thể check-in cho lịch khám trong ngày hôm nay.',
               );
             }
-            await this.allocateQueue(tx, appointment.id, user.id);
+            await this.allocateQueue(
+              tx,
+              appointment.id,
+              user.id,
+              undefined,
+              session.id,
+            );
           },
           { isolationLevel: 'Serializable' },
         );
@@ -480,9 +508,37 @@ export class ReceptionService {
   }
 
   async ticket(id: string) {
-    const appointment = await this.findAppointment(id);
-    const session = appointment.careSessions[0];
+    const appointment = await this.prisma.appointment.findFirst({
+      where: {
+        id,
+        status: { not: AppointmentStatus.CANCELLED },
+      },
+      include: {
+        patient: APPOINTMENT_INCLUDE.patient,
+        careSessions: {
+          orderBy: { appointmentSlot: { startsAt: 'asc' } },
+          include: APPOINTMENT_INCLUDE.careSessions.include,
+        },
+      },
+    });
+    if (!appointment) throw new NotFoundException('Appointment not found');
+    const session =
+      appointment.careSessions.find(
+        (item) =>
+          item.queueNumber !== null &&
+          item.status !== CareSessionStatus.CANCELLED &&
+          item.status !== CareSessionStatus.NO_SHOW,
+      ) ?? appointment.careSessions[0];
     if (!session) throw new NotFoundException('Appointment session not found');
+    if (
+      session.status === CareSessionStatus.SCHEDULED ||
+      session.status === CareSessionStatus.NO_SHOW ||
+      session.queueNumber === null
+    ) {
+      throw new ConflictException(
+        'Lịch hẹn chưa được check-in nên chưa có phiếu thứ tự.',
+      );
+    }
     return {
       appointmentId: appointment.id,
       appointmentCode: appointment.appointmentCode,
@@ -768,6 +824,21 @@ export class ReceptionService {
     const isLate =
       status === ReceptionAppointmentStatus.LATE ||
       session.priorityType === CareSessionPriorityType.APPOINTMENT_LATE;
+    const invoice = appointment.invoices[0];
+    const totalAmount = invoice ? Number(invoice.totalAmount) : 0;
+    const paidAmount = invoice
+      ? invoice.transactions.reduce(
+          (sum, transaction) => sum + Number(transaction.amount),
+          0,
+        )
+      : 0;
+    const paymentStatus = !invoice
+      ? 'NO_INVOICE'
+      : totalAmount > 0 && paidAmount >= totalAmount
+        ? 'PAID'
+        : paidAmount > 0
+          ? 'PARTIALLY_PAID'
+          : 'UNPAID';
     return {
       id: appointment.id,
       appointmentCode: appointment.appointmentCode,
@@ -786,6 +857,7 @@ export class ReceptionService {
       startsAt: session.appointmentSlot.startsAt,
       endsAt: session.appointmentSlot.endsAt,
       status,
+      paymentStatus,
       queueNumber: session.queueNumber,
       queueDisplayNumber: this.queueDisplayNumber(session.queueNumber),
       checkedInAt: session.checkedInAt,
@@ -880,11 +952,18 @@ export class ReceptionService {
     appointmentId: string,
     userId: string,
     priorityType?: CareSessionPriorityType,
+    careSessionId?: string,
   ) {
-    const session = await tx.careSession.findFirst({
-      where: { appointmentId },
-      include: { appointmentSlot: true },
-    });
+    const session = careSessionId
+      ? await tx.careSession.findUnique({
+          where: { id: careSessionId },
+          include: { appointmentSlot: true },
+        })
+      : await tx.careSession.findFirst({
+          where: { appointmentId },
+          orderBy: { appointmentSlot: { startsAt: 'asc' } },
+          include: { appointmentSlot: true },
+        });
     if (!session) throw new NotFoundException('Appointment session not found');
     const now = getCurrentTime();
     const queueDate = clinicDate();

@@ -1,83 +1,82 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import { ChevronRight, Home } from "@/components/layout/icons";
 
 export type PatientBreadcrumbPage =
   | "booking"
   | "profile"
   | "health-record"
-  | "appointments";
+  | "appointments"
+  | "specialties";
 
 const PAGE_LABELS: Record<PatientBreadcrumbPage, string> = {
   booking: "Đặt lịch khám",
   profile: "Hồ sơ cá nhân",
   "health-record": "Hồ sơ sức khỏe",
   appointments: "Lịch sử & Lịch hẹn",
+  specialties: "Khám phá chuyên khoa",
 };
 
-const PAGE_BACKGROUND_CLASSES: Record<PatientBreadcrumbPage, string> = {
-  booking: "bg-[#EAF4FE]",
-  profile: "bg-[#EAF3FD]",
-  "health-record": "bg-[#EAF3FD]",
-  appointments: "bg-[#EAF3FD]",
+type BreadcrumbLabelProps =
+  | { currentPage: PatientBreadcrumbPage; currentLabel?: never }
+  | { currentPage?: never; currentLabel: string };
+
+type PatientBreadcrumbProps = BreadcrumbLabelProps & {
+  ancestors?: Array<{ label: string; href?: string }>;
 };
 
-const DEFAULT_HEADER_HEIGHT = 108;
-
-export default function PatientBreadcrumb({
-  currentPage,
-}: {
-  currentPage: PatientBreadcrumbPage;
-}) {
-  const [headerHeight, setHeaderHeight] = useState(DEFAULT_HEADER_HEIGHT);
-
-  useEffect(() => {
-    const header = document.querySelector("header");
-
-    if (!header) {
-      return;
-    }
-
-    const updateHeaderHeight = () => {
-      setHeaderHeight(header.getBoundingClientRect().height);
-    };
-
-    updateHeaderHeight();
-    const resizeObserver = new ResizeObserver(updateHeaderHeight);
-    resizeObserver.observe(header);
-
-    return () => resizeObserver.disconnect();
-  }, []);
+export default function PatientBreadcrumb(props: PatientBreadcrumbProps) {
+  const currentLabel = props.currentPage
+    ? PAGE_LABELS[props.currentPage]
+    : props.currentLabel;
+  const ancestors = props.ancestors ?? [];
 
   return (
     <nav
-      aria-label="Đường dẫn điều hướng"
-      style={{ top: headerHeight }}
-      className={`sticky z-40 w-full border-b border-[#C9DFEE] shadow-[0_4px_14px_rgba(20,73,112,0.08)] ${PAGE_BACKGROUND_CLASSES[currentPage]}`}
+      aria-label="Breadcrumb"
+      className="sticky top-[110px] z-40 w-full border-b border-[#D7E8F4] bg-[#EAF3FD]"
     >
-      <div className="flex h-12 w-full items-center px-4 sm:px-6 lg:px-10 2xl:px-16">
-        <ol className="flex items-center gap-2 text-[12px] text-[#63768A] sm:text-[13px]">
+      <div className="patient-page-container flex h-10 items-center overflow-x-auto">
+        <ol className="flex min-w-max items-center gap-2 whitespace-nowrap text-xs text-[#63768A] sm:text-[13px]">
           <li>
-            <Link href="/" className="inline-flex items-center gap-2 font-medium transition hover:text-[#08739B]">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 font-medium transition hover:text-[#174A8F]"
+            >
               <Home className="h-4 w-4" />
               Trang chủ
             </Link>
           </li>
-          <li aria-hidden="true"><ChevronRight className="h-3.5 w-3.5 text-[#9AACBC]" /></li>
-          {currentPage === "appointments" && (
-            <>
-              <li>
-                <Link href="/ho-so-suc-khoe" className="font-medium transition hover:text-[#08739B]">
-                  Hồ sơ sức khỏe
+          {ancestors.map((ancestor) => (
+            <li
+              key={ancestor.label}
+              className="flex items-center gap-2"
+            >
+              <ChevronRight
+                aria-hidden="true"
+                className="h-3.5 w-3.5 text-[#9AACBC]"
+              />
+              {ancestor.href ? (
+                <Link
+                  href={ancestor.href}
+                  className="font-medium transition hover:text-[#174A8F]"
+                >
+                  {ancestor.label}
                 </Link>
-              </li>
-              <li aria-hidden="true"><ChevronRight className="h-3.5 w-3.5 text-[#9AACBC]" /></li>
-            </>
-          )}
-          <li aria-current="page" className="font-extrabold text-[#075C82]">
-            {PAGE_LABELS[currentPage]}
+              ) : (
+                <span>{ancestor.label}</span>
+              )}
+            </li>
+          ))}
+          <li className="flex items-center gap-2">
+            <ChevronRight
+              aria-hidden="true"
+              className="h-3.5 w-3.5 text-[#9AACBC]"
+            />
+            <span aria-current="page" className="font-bold text-[#174A8F]">
+              {currentLabel}
+            </span>
           </li>
         </ol>
       </div>
