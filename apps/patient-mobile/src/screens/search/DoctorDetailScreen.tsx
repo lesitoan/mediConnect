@@ -1,7 +1,6 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   ScrollView,
   StyleSheet,
@@ -10,24 +9,19 @@ import {
   View,
   type TextProps,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Path, Rect } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 import ScreenContainer from '../../components/ScreenContainer';
 import {
   ClipboardPulseIcon,
   HeartPulseIcon,
-  IdCardIcon,
   MapPinIcon,
   StethoscopeIcon,
   UserIcon,
 } from '../../components/icons';
 import {
   ArrowLeftIcon,
-  BuildingIcon,
-  CalendarIcon,
   ScanIcon,
-  ShareIcon,
   ShieldCheckIcon,
   StarIcon,
   type BookingIconProps,
@@ -39,8 +33,8 @@ import {
   type StrengthIconKey,
 } from '../../services/doctorProfileService';
 import {
-  getScheduleDays,
-  getTimeSlots,
+  getDoctorScheduleDays,
+  getDoctorTimeSlots,
   type ScheduleDay,
   type ShiftId,
   type TimeSlot,
@@ -94,14 +88,12 @@ const CalendarPlusIcon = (props: SvgIconProps) => (
 );
 
 const SCREEN_PADDING = 16;
-const NAVY = '#12395C';
-const MUTED_TEXT = '#8A96A8';
-const SUCCESS_TEXT = '#1E9E6A';
-const SUCCESS_BACKGROUND = '#E3F7EE';
-const RATING_COLOR = '#F5A524';
-const ICON_BOX_BACKGROUND = '#DCEBFA';
-const BACKGROUND_GRADIENT = ['#E3EFFB', COLORS.BACKGROUND] as const;
-const BOOK_GRADIENT = ['#3A80B2', '#0A5C8E'] as const;
+const NAVY = '#005B8D';
+const DARK_TEXT = '#0F2942';
+const MUTED_TEXT = '#64748B';
+const SUCCESS_TEXT = '#16A34A';
+const SUCCESS_BG = '#E6F7EE';
+const RATING_COLOR = '#F59E0B';
 const MS_PER_DAY = 86400000;
 
 const STRENGTH_ICONS: Record<StrengthIconKey, ComponentType<BookingIconProps>> = {
@@ -112,9 +104,17 @@ const STRENGTH_ICONS: Record<StrengthIconKey, ComponentType<BookingIconProps>> =
   INTERVENTION: StethoscopeIcon,
 };
 
+const STRENGTH_STYLES: Record<StrengthIconKey, { bg: string; icon: string }> = {
+  CORONARY: { bg: '#EBF3FF', icon: '#3B82F6' },
+  HYPERTENSION: { bg: '#E6F7EE', icon: '#16A34A' },
+  HEART_FAILURE: { bg: '#FEECEF', icon: '#E11D48' },
+  DOPPLER: { bg: '#FEF6E4', icon: '#D97706' },
+  INTERVENTION: { bg: '#EEF5FC', icon: NAVY },
+};
+
 const SESSION_LABELS: Record<ShiftId, string> = {
-  MORNING: 'Buổi sáng',
-  AFTERNOON: 'Buổi chiều',
+  MORNING: 'Sáng',
+  AFTERNOON: 'Chiều',
 };
 
 type SlotItem = {
@@ -124,7 +124,6 @@ type SlotItem = {
 
 const pad = (value: number) => String(value).padStart(2, '0');
 const formatNumber = (value: number) => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-const showComingSoon = () => Alert.alert('Thông báo', 'Chức năng đang được phát triển');
 
 const getWeekIndex = (year: number, month: number, day: number) =>
   Math.floor((Math.floor(Date.UTC(year, month - 1, day) / MS_PER_DAY) + 3) / 7);
@@ -163,26 +162,65 @@ export default function DoctorDetailScreen({
   const [profile, setProfile] = useState<DoctorProfile | null>(null);
   const [days, setDays] = useState<ScheduleDay[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [isFavorite, setIsFavorite] = useState(false);
+  const [isLoadingDays, setIsLoadingDays] = useState(true);
+  const [isLoadingSlots, setIsLoadingSlots] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [slotsError, setSlotsError] = useState<string | null>(null);
+  const [isIntroExpanded, setIsIntroExpanded] = useState(false);
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [slots, setSlots] = useState<SlotItem[]>([]);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
 
   useEffect(() => {
     let isActive = true;
-    Promise.all([getDoctorProfile(doctorId), getScheduleDays(doctorId)])
-      .then(([profileData, dayData]) => {
-        if (!isActive) return;
-        setProfile(profileData);
-        setDays(dayData);
-        const firstOpenDay = dayData.find((item) => !item.isFullyBooked);
-        setSelectedDateKey(firstOpenDay ? firstOpenDay.dateKey : null);
+    const controller = new AbortController();
+    setProfile(null);
+    setDays([]);
+    setSelectedDateKey(null);
+    setSlots([]);
+    setSelectedSlotId(null);
+    setSlotsError(null);
+    setProfileError(null);
+    setScheduleError(null);
+    setIsLoading(true);
+    setIsLoadingDays(true);
+
+    getDoctorProfile(doctorId, controller.signal)
+      .then((profileData) => {
+        if (isActive) setProfile(profileData);
+      })
+      .catch((error: unknown) => {
+        if (isActive) {
+          setProfileError(
+            error instanceof Error ? error.message : 'Không thể tải thông tin bác sĩ.',
+          );
+        }
       })
       .finally(() => {
         if (isActive) setIsLoading(false);
       });
+
+    getDoctorScheduleDays(doctorId, controller.signal)
+      .then((dayData) => {
+        if (!isActive) return;
+        setDays(dayData);
+        const firstOpenDay = dayData.find((item) => !item.isFullyBooked);
+        setSelectedDateKey(firstOpenDay ? firstOpenDay.dateKey : null);
+      })
+      .catch((error: unknown) => {
+        if (isActive) {
+          setScheduleError(
+            error instanceof Error ? error.message : 'Không thể tải lịch khám.',
+          );
+        }
+      })
+      .finally(() => {
+        if (isActive) setIsLoadingDays(false);
+      });
     return () => {
       isActive = false;
+      controller.abort();
     };
   }, [doctorId]);
 
@@ -190,190 +228,193 @@ export default function DoctorDetailScreen({
     setSelectedSlotId(null);
     if (!selectedDateKey) {
       setSlots([]);
+      setSlotsError(null);
+      setIsLoadingSlots(false);
       return undefined;
     }
     let isActive = true;
-    getTimeSlots(doctorId, selectedDateKey).then((shifts) => {
-      if (!isActive) return;
-      const items = shifts.flatMap((shift) =>
-        shift.slots
-          .filter((slot) => slot.isAvailable)
-          .map((slot) => ({ slot, sessionLabel: SESSION_LABELS[shift.id] })),
-      );
-      setSlots(items);
-      setSelectedSlotId(items[0] ? items[0].slot.id : null);
-    });
+    const controller = new AbortController();
+    setSlots([]);
+    setIsLoadingSlots(true);
+    setSlotsError(null);
+    getDoctorTimeSlots(doctorId, selectedDateKey, controller.signal)
+      .then((shifts) => {
+        if (!isActive) return;
+        const items = shifts.flatMap((shift) =>
+          shift.slots
+            .filter((slot) => slot.isAvailable)
+            .map((slot) => ({ slot, sessionLabel: SESSION_LABELS[shift.id] })),
+        );
+        setSlots(items);
+        setSelectedSlotId(items[0] ? items[0].slot.id : null);
+      })
+      .catch((error: unknown) => {
+        if (isActive) {
+          setSlots([]);
+          setSlotsError(
+            error instanceof Error ? error.message : 'Không thể tải khung giờ trống.',
+          );
+        }
+      })
+      .finally(() => {
+        if (isActive) setIsLoadingSlots(false);
+      });
     return () => {
       isActive = false;
+      controller.abort();
     };
   }, [doctorId, selectedDateKey]);
 
   const selectedDay = days.find((item) => item.dateKey === selectedDateKey) ?? days[0];
-  const hasScheduleThisWeek = days.some((item) => !item.isFullyBooked && getWeekOffset(item) <= 0);
   const monthLabel = selectedDay ? `Tháng ${pad(selectedDay.month)}/${selectedDay.year}` : '';
 
-  const renderDoctorCard = (doctor: DoctorProfile) => {
-    const stats = [
-      {
-        id: 'rating',
-        value: doctor.rating.toFixed(1),
-        label: `${formatNumber(doctor.reviewCount)}+ đánh giá`,
-        hasStar: true,
-      },
-      { id: 'experience', value: `${doctor.experienceYears}+ Năm`, label: 'Kinh nghiệm' },
-      { id: 'cases', value: `${formatNumber(doctor.treatedCases)}+`, label: 'Ca điều trị' },
-    ];
-    return (
-      <View style={styles.card}>
-        <View style={styles.doctorTop}>
-          <View>
-            {doctor.photoUrl ? (
-              <Image source={{ uri: doctor.photoUrl }} style={styles.photo} />
-            ) : (
-              <View style={[styles.photo, styles.photoPlaceholder]}>
-                <UserIcon size={44} color={COLORS.PRIMARY_LIGHT} strokeWidth={1.6} />
-              </View>
-            )}
-            <View style={styles.verifiedBadge}>
-              <ShieldCheckIcon size={13} color={COLORS.SURFACE} />
-            </View>
-          </View>
-
-          <View style={styles.flex}>
-            <View
-              style={[
-                styles.availabilityChip,
-                !hasScheduleThisWeek && styles.availabilityChipOff,
-              ]}
-            >
-              <View
-                style={[styles.availabilityDot, !hasScheduleThisWeek && styles.availabilityDotOff]}
-              />
-              <Text
-                style={[styles.availabilityText, !hasScheduleThisWeek && styles.availabilityTextOff]}
-              >
-                {hasScheduleThisWeek ? 'Có lịch khám trong tuần' : 'Chưa có lịch trong tuần'}
-              </Text>
-            </View>
-            <Text style={styles.doctorName}>{doctor.fullName.toUpperCase()}</Text>
-            <Text style={styles.doctorTitle}>
-              {doctor.academicTitle} - {doctor.position}
-            </Text>
-            <View style={styles.hospitalRow}>
-              <BuildingIcon size={14} color={COLORS.PRIMARY_LIGHT} />
-              <Text style={styles.hospitalText} numberOfLines={1}>
-                {doctor.hospitalName}
-              </Text>
-            </View>
-          </View>
-        </View>
-
-        <View style={styles.statsRow}>
-          {stats.map((stat) => (
-            <View key={stat.id} style={styles.statBox}>
-              <View style={styles.statValueRow}>
-                {stat.hasStar && <StarIcon size={15} color={RATING_COLOR} />}
-                <Text style={styles.statValue}>{stat.value}</Text>
-              </View>
-              <Text style={styles.statLabel}>{stat.label}</Text>
-            </View>
-          ))}
-        </View>
-      </View>
-    );
-  };
-
-  const renderIntroduction = (doctor: DoctorProfile) => (
+  const renderDoctorCard = (doctor: DoctorProfile) => (
     <View style={styles.card}>
-      <View style={styles.cardHeader}>
-        <View style={styles.iconBox}>
-          <IdCardIcon size={18} color={COLORS.PRIMARY_LIGHT} />
-        </View>
-        <Text style={styles.cardTitle}>Giới thiệu & Chuyên môn chính</Text>
-      </View>
-      <Text style={styles.introText}>{doctor.introduction}</Text>
-      <Text style={styles.strengthLabel}>Lĩnh vực thế mạnh chuyên sâu:</Text>
-      <View style={styles.tagWrap}>
-        {doctor.strengths.map((strength) => {
-          const Icon = STRENGTH_ICONS[strength.iconKey];
-          return (
-            <View key={strength.id} style={styles.tag}>
-              <Icon size={14} color={COLORS.PRIMARY_LIGHT} />
-              <Text style={styles.tagText}>{strength.label}</Text>
+      <View style={styles.doctorTop}>
+        <View>
+          {doctor.photoUrl ? (
+            <Image source={{ uri: doctor.photoUrl }} style={styles.photo} />
+          ) : (
+            <View style={[styles.photo, styles.photoPlaceholder]}>
+              <UserIcon size={32} color={NAVY} strokeWidth={1.6} />
             </View>
-          );
-        })}
+          )}
+          <View style={styles.verifiedBadge}>
+            <ShieldCheckIcon size={11} color={COLORS.SURFACE} />
+          </View>
+        </View>
+
+        <View style={styles.doctorMeta}>
+          <Text style={styles.doctorName} numberOfLines={1}>
+            {doctor.fullName}
+          </Text>
+          <Text style={styles.doctorPosition} numberOfLines={1}>
+            {doctor.position}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.statsRow}>
+        <View style={styles.statCol}>
+          <View style={styles.ratingRow}>
+            <StarIcon size={13} color={RATING_COLOR} />
+            <Text style={styles.statValue}>
+              {doctor.rating === null ? '—' : doctor.rating.toFixed(1)}
+            </Text>
+          </View>
+          <Text style={styles.statLabel} numberOfLines={1}>
+            {doctor.reviewCount === null
+              ? 'Chưa có đánh giá'
+              : `${formatNumber(doctor.reviewCount)}+ đánh giá`}
+          </Text>
+        </View>
+        <View style={styles.statDivider} />
+        <View style={styles.statCol}>
+          <Text style={styles.statValue} numberOfLines={1}>
+            {doctor.experienceYears === null ? '—' : `${doctor.experienceYears}+ năm`}
+          </Text>
+          <Text style={styles.statLabel} numberOfLines={1}>
+            Kinh nghiệm
+          </Text>
+        </View>
+        <View style={styles.statDivider} />
+        <View style={styles.statCol}>
+          <Text style={styles.statValue} numberOfLines={1}>
+            {doctor.treatedCases === null ? '—' : `${formatNumber(doctor.treatedCases)}+`}
+          </Text>
+          <Text style={styles.statLabel} numberOfLines={1}>
+            Ca điều trị
+          </Text>
+        </View>
       </View>
     </View>
   );
 
   const renderSchedule = () => (
     <View style={styles.card}>
-      <View style={styles.cardHeader}>
-        <View style={styles.iconBox}>
-          <CalendarIcon size={18} color={COLORS.PRIMARY_LIGHT} />
-        </View>
-        <Text style={styles.cardTitle}>Lịch khám sắp tới</Text>
-        <View style={styles.flex} />
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Lịch khám sắp tới</Text>
         <Text style={styles.monthText}>{monthLabel}</Text>
       </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.dayRow}
-        style={styles.dayScroll}
-      >
-        {days.map((day, index) => {
-          const isSelected = day.dateKey === selectedDateKey;
-          return (
-            <TouchableOpacity
-              key={day.dateKey}
-              style={[
-                styles.dayCard,
-                isSelected && styles.dayCardSelected,
-                day.isFullyBooked && styles.dayCardDisabled,
-              ]}
-              activeOpacity={0.85}
-              disabled={day.isFullyBooked}
-              onPress={() => setSelectedDateKey(day.dateKey)}
-            >
-              <Text style={[styles.dayCaption, isSelected && styles.dayTextOnSelected]}>
-                {getDayCaption(day, index)}
-              </Text>
-              <Text
+      {isLoadingDays ? (
+        <View style={styles.scheduleState}>
+          <ActivityIndicator color={NAVY} />
+        </View>
+      ) : scheduleError ? (
+        <Text style={styles.errorText}>{scheduleError}</Text>
+      ) : days.length === 0 ? (
+        <Text style={styles.emptyText}>Chưa có lịch khám trong thời gian tới.</Text>
+      ) : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.dayRow}
+          style={styles.horizontalBleed}
+        >
+          {days.map((day, index) => {
+            const isSelected = day.dateKey === selectedDateKey;
+            return (
+              <TouchableOpacity
+                key={day.dateKey}
                 style={[
-                  styles.dayNumber,
-                  isSelected && styles.dayTextOnSelected,
-                  day.isFullyBooked && styles.dayNumberDisabled,
+                  styles.dayCard,
+                  isSelected && styles.dayCardSelected,
+                  day.isFullyBooked && styles.dayCardDisabled,
                 ]}
+                activeOpacity={0.85}
+                disabled={day.isFullyBooked}
+                onPress={() => setSelectedDateKey(day.dateKey)}
               >
-                {day.day}
-              </Text>
-              <Text style={[styles.dayWeekday, isSelected && styles.dayTextOnSelected]}>
-                {day.weekdayLabel}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
+                <Text
+                  style={[styles.dayCaption, isSelected && styles.dayTextSelected]}
+                  numberOfLines={1}
+                >
+                  {getDayCaption(day, index)}
+                </Text>
+                <Text
+                  style={[
+                    styles.dayNumber,
+                    isSelected && styles.dayTextSelected,
+                    day.isFullyBooked && styles.dayNumberDisabled,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {day.day}
+                </Text>
+                <Text
+                  style={[styles.dayWeekday, isSelected && styles.dayTextSelected]}
+                  numberOfLines={1}
+                >
+                  {day.weekdayLabel}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      )}
 
       <View style={styles.slotHeader}>
-        <Text style={styles.slotLabel}>Khung giờ còn trống:</Text>
+        <Text style={styles.slotLabel}>Khung giờ trống</Text>
         <View style={styles.countChip}>
-          <CalendarIcon size={12} color={SUCCESS_TEXT} />
-          <Text style={styles.countText}>{slots.length} ca khám trống</Text>
+          <Text style={styles.countText}>{slots.length} ca trống</Text>
         </View>
       </View>
 
-      {slots.length === 0 ? (
+      {isLoadingSlots ? (
+        <View style={styles.scheduleState}>
+          <ActivityIndicator color={NAVY} />
+        </View>
+      ) : slotsError ? (
+        <Text style={styles.errorText}>{slotsError}</Text>
+      ) : slots.length === 0 ? (
         <Text style={styles.emptyText}>Chưa có khung giờ trống trong ngày này.</Text>
       ) : (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.slotRow}
-          style={styles.dayScroll}
+          style={styles.horizontalBleed}
         >
           {slots.map(({ slot, sessionLabel }) => {
             const isSelected = slot.id === selectedSlotId;
@@ -384,10 +425,15 @@ export default function DoctorDetailScreen({
                 activeOpacity={0.85}
                 onPress={() => setSelectedSlotId(slot.id)}
               >
-                <Text style={[styles.slotTime, isSelected && styles.slotTimeSelected]}>
+                <Text
+                  style={[styles.slotTime, isSelected && styles.slotTimeSelected]}
+                  numberOfLines={1}
+                >
                   {slot.startTime} - {slot.endTime}
                 </Text>
-                <Text style={styles.slotSession}>{sessionLabel}</Text>
+                <Text style={styles.slotSession} numberOfLines={1}>
+                  {sessionLabel}
+                </Text>
               </TouchableOpacity>
             );
           })}
@@ -396,14 +442,57 @@ export default function DoctorDetailScreen({
     </View>
   );
 
-  const renderLocation = (doctor: DoctorProfile) => (
-    <View style={styles.locationCard}>
-      <View style={styles.locationIcon}>
-        <MapPinIcon size={20} color={COLORS.PRIMARY_LIGHT} />
+  const renderIntroduction = (doctor: DoctorProfile) => (
+    <View style={styles.card}>
+      <Text style={styles.sectionTitle}>Chuyên môn</Text>
+      <Text
+        style={styles.introText}
+        numberOfLines={isIntroExpanded ? undefined : 3}
+      >
+        {doctor.introduction}
+      </Text>
+      {doctor.introduction.length > 110 ? (
+        <TouchableOpacity
+          hitSlop={8}
+          onPress={() => setIsIntroExpanded((prev) => !prev)}
+          style={styles.expandButton}
+        >
+          <Text style={styles.expandText}>
+            {isIntroExpanded ? 'Thu gọn' : 'Xem thêm'}
+          </Text>
+        </TouchableOpacity>
+      ) : null}
+
+      <View style={styles.tagWrap}>
+        {doctor.strengths.map((strength) => {
+          const Icon = STRENGTH_ICONS[strength.iconKey];
+          const palette = STRENGTH_STYLES[strength.iconKey];
+          return (
+            <View key={strength.id} style={[styles.tag, { backgroundColor: palette.bg }]}>
+              <Icon size={13} color={palette.icon} />
+              <Text style={styles.tagText}>{strength.label}</Text>
+            </View>
+          );
+        })}
       </View>
-      <View style={styles.flex}>
-        <Text style={styles.locationTitle}>{doctor.clinicName}</Text>
-        <Text style={styles.locationAddress}>{doctor.clinicAddress}</Text>
+    </View>
+  );
+
+  const renderLocation = (doctor: DoctorProfile) => (
+    <View style={styles.card}>
+      <Text style={styles.sectionTitle}>Phòng khám</Text>
+      <View style={styles.locationRow}>
+        <View style={styles.locationIcon}>
+          <MapPinIcon size={18} color={NAVY} />
+        </View>
+        <View style={styles.flex}>
+          <Text style={styles.locationTitle} numberOfLines={1}>
+            {doctor.clinicName}
+          </Text>
+          <Text style={styles.locationAddress} numberOfLines={2}>
+            {doctor.clinicAddress}
+          </Text>
+        </View>
       </View>
     </View>
   );
@@ -412,290 +501,275 @@ export default function DoctorDetailScreen({
     if (isLoading) {
       return (
         <View style={styles.centered}>
-          <ActivityIndicator color={COLORS.PRIMARY_LIGHT} />
+          <ActivityIndicator color={NAVY} />
         </View>
       );
     }
     if (!profile) {
       return (
         <View style={styles.centered}>
-          <Text style={styles.emptyText}>Không tìm thấy thông tin bác sĩ.</Text>
+          <Text style={profileError ? styles.errorText : styles.emptyText}>
+            {profileError || 'Không tìm thấy thông tin bác sĩ.'}
+          </Text>
         </View>
       );
     }
     return (
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {renderDoctorCard(profile)}
-        {renderIntroduction(profile)}
         {renderSchedule()}
+        {renderIntroduction(profile)}
         {renderLocation(profile)}
       </ScrollView>
     );
   };
 
   return (
-    <LinearGradient colors={BACKGROUND_GRADIENT} locations={[0, 0.35]} style={styles.flex}>
-      <ScreenContainer style={styles.screen}>
-        <View style={styles.header}>
-          <TouchableOpacity hitSlop={10} onPress={onPressBack}>
-            <ArrowLeftIcon size={24} color={NAVY} />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Thông tin Bác sĩ</Text>
-          <View style={styles.headerActions}>
-            <TouchableOpacity hitSlop={10} onPress={() => setIsFavorite(!isFavorite)}>
-              <HeartIcon
-                size={22}
-                color={isFavorite ? '#E5484D' : COLORS.PRIMARY_LIGHT}
-                fill={isFavorite ? '#E5484D' : 'none'}
-              />
-            </TouchableOpacity>
-            <TouchableOpacity hitSlop={10} onPress={showComingSoon}>
-              <ShareIcon size={22} color={COLORS.PRIMARY_LIGHT} />
-            </TouchableOpacity>
-          </View>
-        </View>
+    <ScreenContainer style={styles.screen}>
+      <View style={styles.header}>
+        <TouchableOpacity hitSlop={10} onPress={onPressBack} style={styles.headerSide}>
+          <ArrowLeftIcon size={22} color={DARK_TEXT} />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Thông tin Bác sĩ</Text>
+        <View style={styles.headerSide} />
+      </View>
 
-        {renderBody()}
+      {renderBody()}
 
-        <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
+      <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
+        {onPressChat ? (
           <TouchableOpacity
             style={styles.chatButton}
             activeOpacity={0.85}
-            onPress={onPressChat ?? showComingSoon}
+            onPress={onPressChat}
           >
-            <MessageIcon size={22} color={COLORS.PRIMARY_LIGHT} />
+            <MessageIcon size={20} color={NAVY} />
           </TouchableOpacity>
-          <TouchableOpacity style={styles.flex} activeOpacity={0.85} onPress={onPressBook}>
-            <LinearGradient
-              colors={BOOK_GRADIENT}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.bookButton}
-            >
-              <CalendarPlusIcon size={20} color={COLORS.SURFACE} />
-              <Text style={styles.bookText}>ĐẶT LỊCH VỚI BÁC SĨ</Text>
-            </LinearGradient>
-          </TouchableOpacity>
-        </View>
-      </ScreenContainer>
-    </LinearGradient>
+        ) : null}
+        <TouchableOpacity style={styles.bookButton} activeOpacity={0.85} onPress={onPressBook}>
+          <CalendarPlusIcon size={18} color="#FFFFFF" />
+          <Text style={styles.bookText}>Đặt lịch</Text>
+        </TouchableOpacity>
+      </View>
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  screen: { paddingBottom: 0 },
+  screen: { backgroundColor: '#F6F9FF', paddingBottom: 0 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
+  scheduleState: { alignItems: 'center', paddingVertical: 16 },
   emptyText: { fontFamily: FONTS.REGULAR, fontSize: 13, color: MUTED_TEXT },
+  errorText: {
+    paddingVertical: 12,
+    fontFamily: FONTS.REGULAR,
+    fontSize: 13,
+    color: '#B42318',
+  },
+
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: SCREEN_PADDING,
-    paddingVertical: 10,
+    paddingVertical: 12,
+    backgroundColor: COLORS.SURFACE,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E8EFF7',
   },
-  headerTitle: { fontFamily: FONTS.BOLD, fontSize: 18, color: NAVY },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  content: { paddingHorizontal: SCREEN_PADDING, paddingTop: 8, paddingBottom: 20, gap: 14 },
+  headerSide: { width: 32 },
+  headerTitle: { fontFamily: FONTS.BOLD, fontSize: 17, color: DARK_TEXT },
+
+  content: { paddingHorizontal: SCREEN_PADDING, paddingTop: 12, paddingBottom: 20, gap: 12 },
   card: {
-    padding: 16,
-    borderRadius: 22,
+    padding: 14,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: COLORS.BORDER,
+    borderColor: '#E6EEF8',
     backgroundColor: COLORS.SURFACE,
   },
-  doctorTop: { flexDirection: 'row', gap: 14 },
-  photo: { width: 104, height: 128, borderRadius: 16 },
+
+  doctorTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  photo: { width: 64, height: 64, borderRadius: 16 },
   photoPlaceholder: {
-    backgroundColor: COLORS.PRIMARY_TINT,
+    backgroundColor: '#EBF4FC',
     alignItems: 'center',
     justifyContent: 'center',
   },
   verifiedBadge: {
     position: 'absolute',
-    right: -6,
-    bottom: -6,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    right: -4,
+    bottom: -4,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
     borderWidth: 2,
     borderColor: COLORS.SURFACE,
-    backgroundColor: COLORS.PRIMARY_LIGHT,
+    backgroundColor: NAVY,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  availabilityChip: {
-    alignSelf: 'flex-start',
+  doctorMeta: { flex: 1, gap: 4 },
+  doctorName: { fontFamily: FONTS.BOLD, fontSize: 17, lineHeight: 22, color: DARK_TEXT },
+  doctorPosition: { fontFamily: FONTS.REGULAR, fontSize: 13, lineHeight: 18, color: MUTED_TEXT },
+
+  statsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 9999,
-    backgroundColor: SUCCESS_BACKGROUND,
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#EDF2F8',
   },
-  availabilityChipOff: { backgroundColor: '#EEF2F7' },
-  availabilityDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: SUCCESS_TEXT },
-  availabilityDotOff: { backgroundColor: MUTED_TEXT },
-  availabilityText: { fontFamily: FONTS.BOLD, fontSize: 11, color: SUCCESS_TEXT },
-  availabilityTextOff: { color: COLORS.TEXT_MUTED },
-  doctorName: { marginTop: 8, fontFamily: FONTS.BOLD, fontSize: 20, lineHeight: 26, color: NAVY },
-  doctorTitle: {
-    marginTop: 4,
-    fontFamily: FONTS.REGULAR,
-    fontSize: 12,
-    lineHeight: 18,
-    color: COLORS.TEXT_MUTED,
-  },
-  hospitalRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
-  hospitalText: { flex: 1, fontFamily: FONTS.SEMI_BOLD, fontSize: 12, color: COLORS.PRIMARY },
-  statsRow: { flexDirection: 'row', gap: 8, marginTop: 16 },
-  statBox: {
-    flex: 1,
+  statCol: { flex: 1, alignItems: 'center', gap: 2 },
+  statDivider: { width: 1, height: 26, backgroundColor: '#E6EEF8' },
+  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  statValue: { fontFamily: FONTS.BOLD, fontSize: 14, color: DARK_TEXT },
+  statLabel: { fontFamily: FONTS.REGULAR, fontSize: 11.5, color: MUTED_TEXT },
+
+  sectionHeader: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: COLORS.BORDER,
-    backgroundColor: '#EEF4FB',
-  },
-  statValueRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  statValue: { fontFamily: FONTS.BOLD, fontSize: 16, color: NAVY },
-  statLabel: { marginTop: 2, fontFamily: FONTS.REGULAR, fontSize: 11, color: COLORS.TEXT_MUTED },
-  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 14 },
-  iconBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: ICON_BOX_BACKGROUND,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cardTitle: { fontFamily: FONTS.BOLD, fontSize: 16, color: NAVY },
-  introText: { fontFamily: FONTS.REGULAR, fontSize: 13, lineHeight: 21, color: COLORS.TEXT_MUTED },
-  strengthLabel: {
-    marginTop: 14,
+    justifyContent: 'space-between',
     marginBottom: 10,
-    fontFamily: FONTS.REGULAR,
-    fontSize: 12,
-    color: MUTED_TEXT,
   },
-  tagWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 9999,
-    borderWidth: 1,
-    borderColor: '#B9D6F0',
-    backgroundColor: '#F1F7FD',
-  },
-  tagText: { fontFamily: FONTS.BOLD, fontSize: 12, color: COLORS.PRIMARY },
-  monthText: { fontFamily: FONTS.BOLD, fontSize: 12, color: COLORS.PRIMARY_LIGHT },
-  dayScroll: { flexGrow: 0, marginHorizontal: -16 },
-  dayRow: { gap: 8, paddingHorizontal: 16 },
+  sectionTitle: { fontFamily: FONTS.BOLD, fontSize: 15, color: DARK_TEXT },
+  monthText: { fontFamily: FONTS.SEMI_BOLD, fontSize: 12.5, color: NAVY },
+
+  horizontalBleed: { flexGrow: 0, marginHorizontal: -14 },
+  dayRow: { gap: 8, paddingHorizontal: 14 },
   dayCard: {
-    width: 74,
+    width: 64,
     alignItems: 'center',
-    paddingVertical: 10,
-    borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: COLORS.BORDER,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#DCE6F2',
     backgroundColor: COLORS.SURFACE,
   },
-  dayCardSelected: { borderColor: COLORS.PRIMARY_LIGHT, backgroundColor: COLORS.PRIMARY_LIGHT },
-  dayCardDisabled: { backgroundColor: '#F3F5F8' },
-  dayCaption: { fontFamily: FONTS.SEMI_BOLD, fontSize: 11, color: COLORS.TEXT_MUTED },
-  dayNumber: { marginTop: 4, fontFamily: FONTS.BOLD, fontSize: 22, color: NAVY },
-  dayNumberDisabled: { color: MUTED_TEXT, textDecorationLine: 'line-through' },
-  dayWeekday: { marginTop: 2, fontFamily: FONTS.REGULAR, fontSize: 11, color: COLORS.TEXT_MUTED },
-  dayTextOnSelected: { color: COLORS.SURFACE },
+  dayCardSelected: { borderColor: NAVY, backgroundColor: NAVY },
+  dayCardDisabled: { backgroundColor: '#F3F6FA' },
+  dayCaption: { fontFamily: FONTS.SEMI_BOLD, fontSize: 10, color: MUTED_TEXT },
+  dayNumber: { marginTop: 2, fontFamily: FONTS.BOLD, fontSize: 18, color: DARK_TEXT },
+  dayNumberDisabled: { color: '#94A3B8', textDecorationLine: 'line-through' },
+  dayWeekday: { marginTop: 1, fontFamily: FONTS.REGULAR, fontSize: 10.5, color: MUTED_TEXT },
+  dayTextSelected: { color: '#FFFFFF' },
+
   slotHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 16,
-    marginBottom: 10,
+    marginTop: 12,
+    marginBottom: 8,
   },
-  slotLabel: { fontFamily: FONTS.BOLD, fontSize: 13, color: COLORS.TEXT },
+  slotLabel: { fontFamily: FONTS.SEMI_BOLD, fontSize: 13.5, color: DARK_TEXT },
   countChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 9999,
+    backgroundColor: SUCCESS_BG,
+  },
+  countText: { fontFamily: FONTS.SEMI_BOLD, fontSize: 11, color: SUCCESS_TEXT },
+  slotRow: { gap: 8, paddingHorizontal: 14 },
+  slotCard: {
+    width: 112,
+    height: 54,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#DCE6F2',
+    backgroundColor: COLORS.SURFACE,
+  },
+  slotCardSelected: { borderColor: NAVY, backgroundColor: '#EBF4FC' },
+  slotTime: {
+    fontFamily: FONTS.BOLD,
+    fontSize: 12.5,
+    lineHeight: 16,
+    color: DARK_TEXT,
+    fontVariant: ['tabular-nums'],
+  },
+  slotTimeSelected: { color: NAVY },
+  slotSession: {
+    marginTop: 3,
+    fontFamily: FONTS.REGULAR,
+    fontSize: 11.5,
+    lineHeight: 14,
+    color: MUTED_TEXT,
+  },
+
+  introText: {
+    marginTop: 6,
+    fontFamily: FONTS.REGULAR,
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#475569',
+  },
+  expandButton: { alignSelf: 'flex-start', marginTop: 4 },
+  expandText: { fontFamily: FONTS.SEMI_BOLD, fontSize: 12.5, color: NAVY },
+  tagWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  tag: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 6,
     borderRadius: 9999,
-    backgroundColor: SUCCESS_BACKGROUND,
   },
-  countText: { fontFamily: FONTS.BOLD, fontSize: 11, color: SUCCESS_TEXT },
-  slotRow: { gap: 8, paddingHorizontal: 16 },
-  slotCard: {
-    width: 112,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: COLORS.BORDER,
-    backgroundColor: COLORS.SURFACE,
-  },
-  slotCardSelected: { borderColor: COLORS.PRIMARY_LIGHT, backgroundColor: '#E6F0FA' },
-  slotTime: { fontFamily: FONTS.BOLD, fontSize: 13, color: NAVY },
-  slotTimeSelected: { color: COLORS.PRIMARY },
-  slotSession: { marginTop: 4, fontFamily: FONTS.REGULAR, fontSize: 11, color: COLORS.TEXT_MUTED },
-  locationCard: {
+  tagText: { fontFamily: FONTS.SEMI_BOLD, fontSize: 11.5, color: DARK_TEXT },
+
+  locationRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    padding: 14,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: COLORS.BORDER,
-    backgroundColor: '#EAF2FB',
+    gap: 10,
+    marginTop: 10,
   },
   locationIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: COLORS.SURFACE,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#EBF4FC',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  locationTitle: { fontFamily: FONTS.BOLD, fontSize: 13, color: COLORS.PRIMARY },
+  locationTitle: { fontFamily: FONTS.BOLD, fontSize: 13.5, color: DARK_TEXT },
   locationAddress: {
-    marginTop: 4,
+    marginTop: 2,
     fontFamily: FONTS.REGULAR,
     fontSize: 12,
-    lineHeight: 18,
-    color: COLORS.TEXT_MUTED,
+    lineHeight: 17,
+    color: MUTED_TEXT,
   },
+
   footer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
     paddingHorizontal: SCREEN_PADDING,
-    paddingTop: 12,
+    paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: COLORS.BORDER,
+    borderTopColor: '#E8EFF7',
     backgroundColor: COLORS.SURFACE,
   },
   chatButton: {
-    width: 52,
-    height: 52,
-    borderRadius: 16,
-    backgroundColor: '#E6F0FA',
+    width: 46,
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: '#EBF4FC',
     alignItems: 'center',
     justifyContent: 'center',
   },
   bookButton: {
+    flex: 1,
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: NAVY,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
-    height: 52,
-    borderRadius: 16,
+    gap: 8,
   },
-  bookText: { fontFamily: FONTS.BOLD, fontSize: 15, letterSpacing: 0.3, color: COLORS.SURFACE },
+  bookText: { fontFamily: FONTS.BOLD, fontSize: 14.5, color: '#FFFFFF' },
 });

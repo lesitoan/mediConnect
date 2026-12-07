@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -18,7 +17,14 @@ import ScreenContainer from '../../components/ScreenContainer';
 import { ArrowLeftIcon, ChevronRightIcon, type IconProps } from '../../components/icons';
 import { DownloadIcon } from '../../components/bookingIcons';
 import { COLORS, FONTS } from '../../constants/theme';
-import { formatIssuedDate, getInvoiceById, type Invoice } from '../../services/invoiceService';
+import { getApiErrorMessage } from '../../services/apiClient';
+import {
+  downloadInvoiceImage,
+  formatIssuedDate,
+  getInvoiceById,
+  getInvoiceStatusLabel,
+  type Invoice,
+} from '../../services/invoiceService';
 
 function Text(props: TextProps) {
   return <RNText allowFontScaling={false} {...props} />;
@@ -100,23 +106,11 @@ const WARNING = '#B7791F';
 const SERIF = Platform.select<string>({ ios: 'Times New Roman', default: 'serif' });
 const MONO = Platform.select<string>({ ios: 'Courier', default: 'monospace' });
 
-const MOCK_PATIENT = {
-  name: 'TRẦN THỊ QUỲNH',
-  birthYear: 1995,
-  code: 'MC-0502537',
-  address: 'Số 45 Lê Duẩn, Phường Bến Nghé, Quận 1, TP.HCM',
-};
-const MOCK_DEPARTMENT = 'Khoa Nội Tim Mạch & Can Thiệp';
-const PAYMENT_TYPE_LABEL = 'Thanh toán viện phí dịch vụ';
-const EINVOICE_URL = 'https://hoadondientu.gdt.gov.vn';
-
 type InvoiceItem = {
   name: string;
   note: string;
   amount: number;
 };
-
-type InvoiceWithItems = Invoice & { items?: InvoiceItem[] };
 
 const formatNumber = (value: number) => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
@@ -245,17 +239,25 @@ type InvoiceDetailScreenProps = {
 
 export default function InvoiceDetailScreen({ invoiceId, onPressBack }: InvoiceDetailScreenProps) {
   const insets = useSafeAreaInsets();
-  const [invoice, setInvoice] = useState<InvoiceWithItems | null>(null);
+  const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   useEffect(() => {
     let isActive = true;
+    setIsLoading(true);
+    setLoadError(null);
     getInvoiceById(invoiceId)
       .then((data) => {
         if (isActive) setInvoice(data);
       })
-      .catch(() => {
-        if (isActive) setInvoice(null);
+      .catch((error: unknown) => {
+        if (isActive) {
+          setInvoice(null);
+          setLoadError(getApiErrorMessage(error, 'Không thể tải hóa đơn.'));
+        }
       })
       .finally(() => {
         if (isActive) setIsLoading(false);
@@ -265,8 +267,17 @@ export default function InvoiceDetailScreen({ invoiceId, onPressBack }: InvoiceD
     };
   }, [invoiceId]);
 
-  const openEInvoicePortal = () => {
-    Linking.openURL(EINVOICE_URL).catch(() => showComingSoon());
+  const handleDownload = async () => {
+    if (!invoice) return;
+    setIsDownloading(true);
+    setDownloadError(null);
+    try {
+      await downloadInvoiceImage(invoice);
+    } catch (error) {
+      setDownloadError(getApiErrorMessage(error, 'Không thể tải ảnh hóa đơn.'));
+    } finally {
+      setIsDownloading(false);
+    }
   };
 
   const renderBody = () => {
@@ -281,31 +292,50 @@ export default function InvoiceDetailScreen({ invoiceId, onPressBack }: InvoiceD
     if (!invoice) {
       return (
         <View style={styles.centered}>
-          <Text style={styles.emptyText}>Không tìm thấy hóa đơn.</Text>
+          <Text style={styles.emptyText}>{loadError ?? 'Không tìm thấy hóa đơn.'}</Text>
         </View>
       );
     }
 
-    const isVatIssued = invoice.vatStatus === 'ISSUED';
+    const isPaid = invoice.status === 'OPEN' && invoice.paymentStatus === 'PAID';
+    const statusLabel = getInvoiceStatusLabel(invoice);
     const issuedDateText = formatIssuedDate(invoice.issuedAt);
     const issuedDate = parseIssuedDate(issuedDateText);
-    const items: InvoiceItem[] = invoice.items ?? [
-      {
-        name: invoice.serviceName,
-        note: `${invoice.doctorName} - ${invoice.location}`,
-        amount: invoice.amount,
-      },
-    ];
-    const totalAmount = items.reduce((sum, item) => sum + item.amount, 0);
-    const discountAmount = 0;
-    const payableAmount = totalAmount - discountAmount;
-    const reasonText = `${items
-      .map((item) => `${item.name} (${formatNumber(item.amount)})`)
-      .join('; ')};`;
+    const items: InvoiceItem[] = invoice.charges.map((charge) => ({
+      name: charge.label,
+      note: [
+        `${charge.quantity} × ${formatNumber(charge.unitPrice)} đ`,
+        charge.note,
+      ].filter(Boolean).join(' · '),
+      amount: charge.amount,
+    }));
+    const totalAmount = invoice.amount;
+    const payableAmount =
+      invoice.status === 'VOID'
+        ? 0
+        : isPaid
+          ? invoice.receivedAmount
+          : invoice.outstandingAmount;
+    const payableLabel =
+      invoice.status === 'VOID'
+        ? 'Hóa đơn đã hủy:'
+        : isPaid
+          ? 'Người bệnh đã thanh toán:'
+          : 'Còn phải thanh toán:';
+    const reasonText = items.length
+      ? `${items
+          .map((item) => `${item.name} (${formatNumber(item.amount)})`)
+          .join('; ')};`
+      : 'Chưa có chi tiết khoản phí.';
+    const consultationCharge = invoice.charges.find(
+      (charge) => charge.code === 'CONSULTATION_FEE',
+    );
+    const departmentName =
+      consultationCharge?.label.replace(/^Phí khám\s*/, '') ?? '—';
     const serial = invoice.code.replace(/\D/g, '').slice(-8);
     const uuid = issuedDate
-      ? `${issuedDate.year}${issuedDate.month}${issuedDate.day}-${serial.slice(0, 4)}-MCDC-${MOCK_PATIENT.code.replace(/\D/g, '')}`
-      : `${serial}-MCDC-${MOCK_PATIENT.code.replace(/\D/g, '')}`;
+      ? `${issuedDate.year}${issuedDate.month}${issuedDate.day}-${serial.slice(0, 4)}-MCDC-${invoice.patient.code.replace(/\D/g, '')}`
+      : `${serial}-MCDC-${invoice.patient.code.replace(/\D/g, '')}`;
 
     return (
       <>
@@ -333,7 +363,7 @@ export default function InvoiceDetailScreen({ invoiceId, onPressBack }: InvoiceD
             <View style={styles.heavyRule} />
 
             <Text style={styles.paperTitle}>HÓA ĐƠN THANH TOÁN</Text>
-            <Text style={styles.paperSubtitle}>Theo khung giá Bộ Y Tế ban hành</Text>
+            <Text style={styles.paperSubtitle}>Biên nhận thanh toán MediConnect</Text>
             <Text style={styles.paperDate}>
               {issuedDate
                 ? `Ngày ${Number(issuedDate.day)} tháng ${Number(issuedDate.month)} năm ${issuedDate.year}`
@@ -350,21 +380,21 @@ export default function InvoiceDetailScreen({ invoiceId, onPressBack }: InvoiceD
             <View style={styles.patientRow}>
               <Text style={styles.patientText}>
                 <Text style={styles.fieldLabel}>
-                  .Bệnh nhân: {MOCK_PATIENT.name} 
+                  .Bệnh nhân: {invoice.patient.fullName.toLocaleUpperCase()}
                 </Text>
               </Text>
               <View style={styles.stamp}>
-                <Text style={styles.stampText}>[{MOCK_PATIENT.code}]</Text>
+                <Text style={styles.stampText}>[{invoice.patient.code}]</Text>
               </View>
             </View>
 
             <Text style={styles.field}>
-              <Text style={styles.fieldLabel}>.Địa chỉ: </Text>
-              {MOCK_PATIENT.address}
+              <Text style={styles.fieldLabel}>.Số điện thoại: </Text>
+              {invoice.patient.phone ?? '—'}
             </Text>
 
             <Text style={styles.field}>
-              <Text style={styles.fieldLabel}>.Khoa: {MOCK_DEPARTMENT}</Text>
+              <Text style={styles.fieldLabel}>.Khoa: {departmentName}</Text>
             </Text>
 
             <Text style={styles.field}>
@@ -385,8 +415,20 @@ export default function InvoiceDetailScreen({ invoiceId, onPressBack }: InvoiceD
                 <Text style={styles.fieldLabel}>.Số Tiền: </Text>
                 <Text style={styles.amountValue}>{formatNumber(payableAmount)} đ</Text>
               </Text>
-              <View style={styles.paymentPill}>
-                <Text style={styles.paymentPillText}>{PAYMENT_TYPE_LABEL}</Text>
+              <View
+                style={[
+                  styles.paymentPill,
+                  isPaid ? styles.paidPaymentPill : styles.unpaidPaymentPill,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.paymentPillText,
+                    isPaid ? styles.paidPaymentPillText : styles.unpaidPaymentPillText,
+                  ]}
+                >
+                  {statusLabel}
+                </Text>
               </View>
             </View>
 
@@ -399,21 +441,19 @@ export default function InvoiceDetailScreen({ invoiceId, onPressBack }: InvoiceD
 
             <View style={styles.footerRow}>
               <View style={styles.footerLeft}>
-                <Text style={styles.footerText}>Hóa đơn điện tử khởi tạo từ máy tính tiền</Text>
-                <Text style={styles.footerMono}>UUID: {uuid}</Text>
+                <Text style={styles.footerText}>Biên nhận thanh toán MediConnect</Text>
+                <Text style={styles.footerMono}>Mã tra cứu: {uuid}</Text>
               </View>
               <View style={styles.footerRight}>
                 <View style={styles.signatureRow}>
-                  {isVatIssued && <CheckIcon size={13} color={SUCCESS} strokeWidth={2.6} />}
-                  <Text style={[styles.signatureText, { color: isVatIssued ? SUCCESS : WARNING }]}>
-                    {isVatIssued ? 'Chữ ký số hợp lệ' : 'Chờ ký số'}
+                  {isPaid && <CheckIcon size={13} color={SUCCESS} strokeWidth={2.6} />}
+                  <Text style={[styles.signatureText, { color: isPaid ? SUCCESS : WARNING }]}>
+                    {statusLabel}
                   </Text>
                 </View>
-                {isVatIssued && (
-                  <Text style={styles.footerTextRight}>
-                    BV ĐKQT MediConnect - Ký ngày {issuedDateText}
-                  </Text>
-                )}
+                <Text style={styles.footerTextRight}>
+                  Lịch hẹn: {invoice.appointmentCode}
+                </Text>
               </View>
             </View>
 
@@ -425,12 +465,11 @@ export default function InvoiceDetailScreen({ invoiceId, onPressBack }: InvoiceD
           <View style={styles.card}>
             <View style={styles.cardHeader}>
               <Text style={styles.cardTitle}>CHI TIẾT VIỆN PHÍ THỰC TẾ</Text>
-              <TouchableOpacity hitSlop={8} onPress={showComingSoon}>
-                <Text style={styles.cardLink}>XEM BIỂU MẪU 01/BV</Text>
-              </TouchableOpacity>
             </View>
 
-            {items.map((item, index) => (
+            {items.length === 0 ? (
+              <Text style={styles.emptyItems}>Chưa có chi tiết khoản phí.</Text>
+            ) : items.map((item, index) => (
               <View key={`${item.name}-${index}`}>
                 <View style={styles.itemRow}>
                   <View style={styles.itemLeft}>
@@ -439,7 +478,7 @@ export default function InvoiceDetailScreen({ invoiceId, onPressBack }: InvoiceD
                   </View>
                   <View style={styles.itemRight}>
                     <Text style={styles.itemAmount}>{formatNumber(item.amount)} đ</Text>
-                    <Text style={styles.itemNote}>Đơn giá dịch vụ</Text>
+                    <Text style={styles.itemNote}>Thành tiền</Text>
                   </View>
                 </View>
                 <View style={styles.itemDivider} />
@@ -450,15 +489,11 @@ export default function InvoiceDetailScreen({ invoiceId, onPressBack }: InvoiceD
               <Text style={styles.summaryLabel}>Tổng chi phí viện phí:</Text>
               <Text style={styles.summaryValue}>{formatNumber(totalAmount)} đ</Text>
             </View>
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Miễn giảm / BHYT chi trả:</Text>
-              <Text style={styles.summaryValue}>{formatNumber(discountAmount)} đ</Text>
-            </View>
 
             <View style={styles.summaryDivider} />
 
             <View style={styles.payableRow}>
-              <Text style={styles.payableLabel}>Người bệnh thực trả:</Text>
+              <Text style={styles.payableLabel}>{payableLabel}</Text>
               <Text style={styles.payableValue}>{formatNumber(payableAmount)} đ</Text>
             </View>
           </View>
@@ -468,17 +503,17 @@ export default function InvoiceDetailScreen({ invoiceId, onPressBack }: InvoiceD
               <ShieldFilledIcon />
             </View>
             <View style={styles.infoText}>
-              <Text style={styles.infoTitle}>Quy chuẩn Hóa đơn điện tử</Text>
+              <Text style={styles.infoTitle}>Thông tin thanh toán</Text>
               <Text style={styles.infoBody}>
-                Hóa đơn khởi tạo theo chuẩn Nghị định 123/2020/NĐ-CP và Thông tư 78/2021/TT-BTC của
-                Tổng cục Thuế.
+                Trạng thái thanh toán được cập nhật theo dữ liệu của hóa đơn.
               </Text>
-              <TouchableOpacity style={styles.infoLinkRow} hitSlop={8} onPress={openEInvoicePortal}>
-                <Text style={styles.infoLink}>Tra cứu tại hoadondientu.gdt.gov.vn</Text>
+              <View style={styles.infoLinkRow}>
+                <Text style={styles.infoLink}>Mã lịch hẹn: {invoice.appointmentCode}</Text>
                 <ChevronRightIcon size={14} color="#1F5F93" strokeWidth={2.4} />
-              </TouchableOpacity>
+              </View>
             </View>
           </View>
+          {downloadError ? <Text style={styles.downloadError}>{downloadError}</Text> : null}
         </ScrollView>
 
         <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
@@ -486,9 +521,18 @@ export default function InvoiceDetailScreen({ invoiceId, onPressBack }: InvoiceD
             <MailIcon size={18} color="#1E4F7B" />
             <Text style={styles.emailText}>Gửi về Email</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.pdfButton} activeOpacity={0.85} onPress={showComingSoon}>
-            <DownloadIcon size={18} color={COLORS.SURFACE} />
-            <Text style={styles.pdfText}>Tải file VAT (PDF)</Text>
+          <TouchableOpacity
+            style={styles.pdfButton}
+            activeOpacity={0.85}
+            disabled={isDownloading}
+            onPress={() => { void handleDownload(); }}
+          >
+            {isDownloading ? (
+              <ActivityIndicator size="small" color={COLORS.SURFACE} />
+            ) : (
+              <DownloadIcon size={18} color={COLORS.SURFACE} />
+            )}
+            <Text style={styles.pdfText}>Tải ảnh hóa đơn</Text>
           </TouchableOpacity>
         </View>
       </>
@@ -508,13 +552,15 @@ export default function InvoiceDetailScreen({ invoiceId, onPressBack }: InvoiceD
           <View style={styles.headerSubRow}>
             <View style={styles.headerDot} />
             <Text style={styles.headerSub} numberOfLines={1}>
-              {invoice && invoice.vatStatus !== 'ISSUED'
-                ? 'Đã thanh toán • Chờ xuất hóa đơn VAT'
-                : 'Đã thanh toán & Xuất điện tử'}
+              {invoice ? getInvoiceStatusLabel(invoice) : 'Thông tin hóa đơn'}
             </Text>
           </View>
         </View>
-        <TouchableOpacity hitSlop={10} onPress={showComingSoon}>
+        <TouchableOpacity
+          hitSlop={10}
+          disabled={!invoice || isDownloading}
+          onPress={() => { void handleDownload(); }}
+        >
           <DownloadIcon size={22} color="#2F4257" />
         </TouchableOpacity>
         <TouchableOpacity hitSlop={10} onPress={showComingSoon}>
@@ -531,10 +577,10 @@ export default function InvoiceDetailScreen({ invoiceId, onPressBack }: InvoiceD
         >
           <BannerCheckIcon />
           <Text style={styles.bannerText} numberOfLines={1}>
-            Mã số tiếp nhận: <Text style={styles.bannerCode}>{MOCK_PATIENT.code}</Text>
+            Mã bệnh nhân: <Text style={styles.bannerCode}>{invoice.patient.code}</Text>
           </Text>
           <View style={styles.bannerPill}>
-            <Text style={styles.bannerPillText}>THEO GIÁ BYT</Text>
+            <Text style={styles.bannerPillText}>{getInvoiceStatusLabel(invoice)}</Text>
           </View>
         </LinearGradient>
       )}
@@ -548,6 +594,8 @@ const styles = StyleSheet.create({
   screen: { backgroundColor: PAGE_BG, paddingBottom: 0 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
   emptyText: { fontFamily: FONTS.REGULAR, fontSize: 13, color: COLORS.TEXT_MUTED },
+  emptyItems: { paddingVertical: 8, fontFamily: FONTS.REGULAR, fontSize: 13, color: COLORS.TEXT_MUTED },
+  downloadError: { marginTop: 10, fontFamily: FONTS.REGULAR, fontSize: 12, color: '#B42318' },
 
   header: {
     flexDirection: 'row',
@@ -742,9 +790,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 8,
-    backgroundColor: '#D1FAE5',
   },
-  paymentPillText: { fontFamily: FONTS.BOLD, fontSize: 11.5, color: '#0F7A55' },
+  paidPaymentPill: { backgroundColor: '#D1FAE5' },
+  unpaidPaymentPill: { backgroundColor: '#FEF3C7' },
+  paymentPillText: { fontFamily: FONTS.BOLD, fontSize: 11.5 },
+  paidPaymentPillText: { color: '#0F7A55' },
+  unpaidPaymentPillText: { color: '#B45309' },
   wordsField: { marginTop: 14 },
 
   footerRow: { flexDirection: 'row', gap: 12, marginTop: 14 },
@@ -782,7 +833,6 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   cardTitle: { fontFamily: FONTS.BOLD, fontSize: 12, letterSpacing: 0.4, color: '#566A82' },
-  cardLink: { fontFamily: FONTS.SEMI_BOLD, fontSize: 12, letterSpacing: 0.3, color: '#2F6B9A' },
   itemRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   itemLeft: { flex: 1 },
   itemRight: { alignItems: 'flex-end' },

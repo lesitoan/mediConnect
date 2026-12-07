@@ -3,6 +3,8 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text as RNText,
@@ -158,6 +160,7 @@ export default function RescheduleScreen({
   const [days, setDays] = useState<ScheduleDay[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSuccessModalVisible, setIsSuccessModalVisible] = useState(false);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
   const [selectedReason, setSelectedReason] = useState<string | null>(null);
@@ -205,17 +208,17 @@ export default function RescheduleScreen({
         time: selectedTime,
         reason: selectedReason,
       });
-      Alert.alert(
-        'Đổi lịch thành công',
-        `Lịch hẹn mới: ${selectedTime} • ${selectedDay.weekday} (${selectedDay.date})`,
-        [{ text: 'Đóng', onPress: onConfirmed }],
-        { cancelable: false },
-      );
+      setIsSuccessModalVisible(true);
     } catch {
       Alert.alert('Không thể đổi lịch', 'Vui lòng thử lại sau');
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const closeSuccessModal = () => {
+    setIsSuccessModalVisible(false);
+    onConfirmed?.();
   };
 
   const renderContent = () => {
@@ -568,6 +571,63 @@ export default function RescheduleScreen({
         </View>
       </View>
       {renderContent()}
+      <Modal
+        visible={isSuccessModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={closeSuccessModal}
+      >
+        <Pressable
+          style={styles.successBackdrop}
+          onPress={closeSuccessModal}
+        >
+          <Pressable style={styles.successCard} onPress={() => {}}>
+            <View style={styles.successIcon}>
+              <CheckCircleIcon size={28} color="#1E8E4E" />
+            </View>
+            <Text style={styles.successTitle}>Đổi lịch thành công</Text>
+            <Text style={styles.successSubtitle}>
+              Lịch hẹn đã được cập nhật.
+            </Text>
+            {appointment && selectedDay && selectedTime ? (
+              <>
+                <Text style={styles.successCode}>#{appointment.code}</Text>
+                <View style={styles.successInfoCard}>
+                  <View style={styles.successInfoRow}>
+                    <Text style={styles.successInfoLabel}>Bác sĩ</Text>
+                    <Text style={styles.successInfoValue}>{appointment.doctorName}</Text>
+                  </View>
+                  <View style={styles.successInfoRow}>
+                    <Text style={styles.successInfoLabel}>Chuyên khoa</Text>
+                    <Text style={styles.successInfoValue}>{appointment.specialty}</Text>
+                  </View>
+                  <View style={styles.successInfoRow}>
+                    <Text style={styles.successInfoLabel}>Lịch mới</Text>
+                    <Text style={styles.successInfoValue}>
+                      {selectedTime} • {selectedDay.weekday}, {selectedDay.date}
+                    </Text>
+                  </View>
+                  <View style={styles.successInfoRow}>
+                    <Text style={styles.successInfoLabel}>Phòng</Text>
+                    <Text style={styles.successInfoValue}>{appointment.room}</Text>
+                  </View>
+                  <View style={styles.successInfoRow}>
+                    <Text style={styles.successInfoLabel}>Trạng thái</Text>
+                    <Text style={styles.successStatus}>Đã xác nhận</Text>
+                  </View>
+                </View>
+              </>
+            ) : null}
+            <TouchableOpacity
+              style={styles.successButton}
+              activeOpacity={0.85}
+              onPress={closeSuccessModal}
+            >
+              <Text style={styles.successButtonText}>Đóng</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </ScreenContainer>
   );
 }
@@ -847,4 +907,87 @@ const styles = StyleSheet.create({
     borderRadius: 14,
   },
   confirmButtonText: { fontFamily: FONTS.BOLD, fontSize: 14, letterSpacing: 0.3, color: COLORS.SURFACE },
+  successBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    backgroundColor: 'rgba(15, 41, 66, 0.48)',
+  },
+  successCard: {
+    width: '100%',
+    maxWidth: 380,
+    padding: 22,
+    borderRadius: 24,
+    alignItems: 'center',
+    backgroundColor: COLORS.SURFACE,
+  },
+  successIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#E3F6EA',
+  },
+  successTitle: {
+    marginTop: 12,
+    fontFamily: FONTS.BOLD,
+    fontSize: 18,
+    color: COLORS.TEXT,
+    textAlign: 'center',
+  },
+  successSubtitle: {
+    marginTop: 4,
+    fontFamily: FONTS.REGULAR,
+    fontSize: 13,
+    color: COLORS.TEXT_MUTED,
+    textAlign: 'center',
+  },
+  successCode: {
+    marginTop: 12,
+    fontFamily: FONTS.BOLD,
+    fontSize: 14,
+    color: COLORS.PRIMARY_LIGHT,
+  },
+  successInfoCard: {
+    width: '100%',
+    marginTop: 14,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+    backgroundColor: '#EFF6FF',
+    gap: 10,
+  },
+  successInfoRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 14 },
+  successInfoLabel: {
+    flexShrink: 0,
+    fontFamily: FONTS.REGULAR,
+    fontSize: 12,
+    color: COLORS.TEXT_MUTED,
+  },
+  successInfoValue: {
+    flex: 1,
+    textAlign: 'right',
+    fontFamily: FONTS.SEMI_BOLD,
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.TEXT,
+  },
+  successStatus: {
+    fontFamily: FONTS.BOLD,
+    fontSize: 12,
+    color: '#1E8E4E',
+  },
+  successButton: {
+    width: '100%',
+    height: 44,
+    marginTop: 16,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.PRIMARY_LIGHT,
+  },
+  successButtonText: { fontFamily: FONTS.BOLD, fontSize: 14, color: COLORS.SURFACE },
 });

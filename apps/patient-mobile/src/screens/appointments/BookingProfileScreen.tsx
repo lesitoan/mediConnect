@@ -9,7 +9,6 @@ import {
   type TextProps,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { LinearGradient } from 'expo-linear-gradient';
 import ScreenContainer from '../../components/ScreenContainer';
 import ScreenHeader from '../../components/ScreenHeader';
 import {
@@ -17,18 +16,15 @@ import {
   IdCardIcon,
   LayoutGridIcon,
   PhoneIcon,
-  PlusCircleIcon,
   UserIcon,
-  UserPlusIcon,
 } from '../../components/icons';
 import { COLORS, FONTS } from '../../constants/theme';
-import { getProfiles, type Profile } from '../../services/profileService';
+import { getApiErrorMessage } from '../../services/apiClient';
+import { getBookingProfiles, type Profile } from '../../services/profileService';
 
 function Text(props: TextProps) {
   return <RNText allowFontScaling={false} {...props} />;
 }
-
-const BUTTON_GRADIENT = ['#3A80B2', '#005B8D'] as const;
 
 const maskPhone = (phone: string) =>
   phone.length >= 7 ? `${phone.slice(0, 3)}****${phone.slice(-3)}` : phone;
@@ -41,26 +37,32 @@ const getShortName = (fullName: string) => {
 type BookingProfileScreenProps = {
   onPressBack?: () => void;
   onPressHome?: () => void;
-  onPressAddProfile?: () => void;
   onSelectProfile?: (profile: Profile) => void;
 };
 
 export default function BookingProfileScreen({
   onPressBack,
   onPressHome,
-  onPressAddProfile,
   onSelectProfile,
 }: BookingProfileScreenProps) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
       let isActive = true;
       setIsLoading(true);
-      getProfiles()
+      setErrorMessage(null);
+      getBookingProfiles()
         .then((data) => {
           if (isActive) setProfiles(data);
+        })
+        .catch((error: unknown) => {
+          if (isActive) {
+            setErrorMessage(getApiErrorMessage(error, 'Không thể tải hồ sơ bệnh nhân.'));
+          }
         })
         .finally(() => {
           if (isActive) setIsLoading(false);
@@ -68,7 +70,7 @@ export default function BookingProfileScreen({
       return () => {
         isActive = false;
       };
-    }, []),
+    }, [reloadKey]),
   );
 
   const renderBody = () => {
@@ -80,6 +82,22 @@ export default function BookingProfileScreen({
       );
     }
 
+    if (errorMessage) {
+      return (
+        <View style={styles.emptyWrap}>
+          <Text style={styles.emptyTitle}>Không thể tải hồ sơ</Text>
+          <Text style={styles.emptySubtitle}>{errorMessage}</Text>
+          <TouchableOpacity
+            style={styles.retryButton}
+            activeOpacity={0.8}
+            onPress={() => setReloadKey((value) => value + 1)}
+          >
+            <Text style={styles.retryText}>Thử lại</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+
     if (profiles.length === 0) {
       return (
         <View style={styles.emptyWrap}>
@@ -87,22 +105,9 @@ export default function BookingProfileScreen({
             <UserIcon size={48} color="#9AA6B6" strokeWidth={1.6} />
           </View>
           <Text style={styles.emptyTitle}>Chưa có hồ sơ đặt khám</Text>
-          <Text style={styles.emptySubtitle}>Vui lòng tạo hồ sơ mới để bắt đầu đặt khám</Text>
-          <TouchableOpacity
-            style={styles.emptyButton}
-            activeOpacity={0.85}
-            onPress={onPressAddProfile}
-          >
-            <LinearGradient
-              colors={BUTTON_GRADIENT}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.emptyButtonInner}
-            >
-              <PlusCircleIcon size={18} color={COLORS.SURFACE} />
-              <Text style={styles.emptyButtonText}>Thêm mới hồ sơ</Text>
-            </LinearGradient>
-          </TouchableOpacity>
+          <Text style={styles.emptySubtitle}>
+            Vui lòng liên hệ cơ sở y tế để được hỗ trợ tạo hồ sơ.
+          </Text>
         </View>
       );
     }
@@ -111,21 +116,6 @@ export default function BookingProfileScreen({
       <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
         <View style={styles.listHeader}>
           <Text style={styles.listTitle}>Chọn hồ sơ</Text>
-          <TouchableOpacity
-            style={styles.addButton}
-            activeOpacity={0.85}
-            onPress={onPressAddProfile}
-          >
-            <LinearGradient
-              colors={BUTTON_GRADIENT}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.addButtonInner}
-            >
-              <UserPlusIcon size={16} color={COLORS.SURFACE} />
-              <Text style={styles.addButtonText}>Thêm mới hồ sơ</Text>
-            </LinearGradient>
-          </TouchableOpacity>
         </View>
 
         <ScrollView
@@ -149,9 +139,11 @@ export default function BookingProfileScreen({
               <Text style={styles.avatarName} numberOfLines={1}>
                 {getShortName(profile.fullName)}
               </Text>
-              <Text style={styles.avatarCode} numberOfLines={1}>
-                {profile.code}
-              </Text>
+              {profile.code ? (
+                <Text style={styles.avatarCode} numberOfLines={1}>
+                  {profile.code}
+                </Text>
+              ) : null}
             </TouchableOpacity>
           ))}
         </ScrollView>
@@ -172,11 +164,19 @@ export default function BookingProfileScreen({
                 <ChevronRightIcon size={18} color={COLORS.ICON_MUTED} />
               </View>
               <View style={styles.cardInfo}>
-                <IdCardIcon size={16} color={COLORS.ICON_MUTED} />
-                <Text style={styles.cardCode}>{profile.code}</Text>
-                <View style={styles.cardDivider} />
-                <PhoneIcon size={14} color={COLORS.ICON_MUTED} />
-                <Text style={styles.cardPhone}>{maskPhone(profile.phone)}</Text>
+                {profile.code ? (
+                  <>
+                    <IdCardIcon size={16} color={COLORS.ICON_MUTED} />
+                    <Text style={styles.cardCode}>{profile.code}</Text>
+                  </>
+                ) : null}
+                {profile.code && profile.phone ? <View style={styles.cardDivider} /> : null}
+                {profile.phone ? (
+                  <>
+                    <PhoneIcon size={14} color={COLORS.ICON_MUTED} />
+                    <Text style={styles.cardPhone}>{maskPhone(profile.phone)}</Text>
+                  </>
+                ) : null}
                 {profile.isSelf && (
                   <View style={styles.tag}>
                     <UserIcon size={11} color={COLORS.PRIMARY_LIGHT} />
@@ -233,51 +233,14 @@ const styles = StyleSheet.create({
     color: '#8A96A8',
     textAlign: 'center',
   },
-  emptyButton: {
-    marginTop: 40,
-    borderRadius: 14,
-    backgroundColor: COLORS.PRIMARY_LIGHT,
-    shadowColor: COLORS.PRIMARY,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.25,
-    shadowRadius: 12,
-    elevation: 4,
-  },
-  emptyButtonInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    height: 48,
-    paddingHorizontal: 24,
-    borderRadius: 14,
-  },
-  emptyButtonText: { fontFamily: FONTS.BOLD, fontSize: 14, color: COLORS.SURFACE },
+  retryButton: { marginTop: 20, paddingHorizontal: 18, paddingVertical: 10 },
+  retryText: { fontFamily: FONTS.BOLD, fontSize: 14, color: COLORS.PRIMARY_LIGHT },
   listContent: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24 },
   listHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
   },
   listTitle: { fontFamily: FONTS.BOLD, fontSize: 18, lineHeight: 24, color: COLORS.TEXT },
-  addButton: {
-    borderRadius: 12,
-    backgroundColor: COLORS.PRIMARY_LIGHT,
-    shadowColor: COLORS.PRIMARY,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  addButtonInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    height: 38,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-  },
-  addButtonText: { fontFamily: FONTS.SEMI_BOLD, fontSize: 12, color: COLORS.SURFACE },
   avatarScroll: { marginTop: 20, flexGrow: 0 },
   avatarRow: { gap: 16, paddingRight: 16 },
   avatarItem: { width: 76, alignItems: 'center' },

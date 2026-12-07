@@ -3,6 +3,7 @@ import { useEffect, useState, type ComponentType } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   ScrollView,
   StyleSheet,
   Switch,
@@ -17,13 +18,10 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BellIcon, HeartPulseIcon, UserIcon } from '../../components/icons';
 import {
-  BookOpenIcon,
   CheckIcon,
   ChevronRightIcon,
-  FileCheckIcon,
   KeyIcon,
   LogOutIcon,
-  ShieldCheckIcon,
   type BookingIconProps,
 } from '../../components/bookingIcons';
 import { COLORS, FONTS } from '../../constants/theme';
@@ -50,18 +48,13 @@ const VERIFIED_GREEN = '#2EAD6B';
 const LOGOUT_COLOR = '#E5484D';
 const APP_VERSION_LABEL = 'Phiên bản 2.4.1 (Build 1208)';
 
-const maskPhone = (phone: string) =>
-  phone.length >= 7
-    ? `${phone.slice(0, 3)}****${phone.slice(-3)}`
-    : phone;
-
 const showComingSoon = () =>
   Alert.alert('Thông báo', 'Chức năng đang được phát triển');
 
 type ProfileScreenProps = {
   onPressPersonalInfo?: () => void;
   onPressChangePassword?: () => void;
-  onSignOut?: () => void;
+  onSignOut?: () => void | Promise<void>;
 };
 
 export default function ProfileScreen({
@@ -98,6 +91,16 @@ export default function ProfileScreen({
   }, []);
 
   const handleSignOut = () => {
+    if (Platform.OS === 'web') {
+      if (
+        typeof window !== 'undefined' &&
+        window.confirm('Bạn có chắc muốn đăng xuất tài khoản?')
+      ) {
+        void onSignOut?.();
+      }
+      return;
+    }
+
     Alert.alert(
       'Đăng xuất',
       'Bạn có chắc muốn đăng xuất tài khoản?',
@@ -106,7 +109,7 @@ export default function ProfileScreen({
         {
           text: 'Đăng xuất',
           style: 'destructive',
-          onPress: () => onSignOut?.(),
+          onPress: () => void onSignOut?.(),
         },
       ],
     );
@@ -133,27 +136,6 @@ export default function ProfileScreen({
           showComingSoon();
         }
       },
-    },
-  ];
-
-  const legalItems: MenuItem[] = [
-    {
-      id: 'terms',
-      label: 'Điều khoản dịch vụ',
-      Icon: FileCheckIcon,
-      onPress: showComingSoon,
-    },
-    {
-      id: 'privacy',
-      label: 'Chính sách bảo mật',
-      Icon: ShieldCheckIcon,
-      onPress: showComingSoon,
-    },
-    {
-      id: 'rules',
-      label: 'Quy định sử dụng',
-      Icon: BookOpenIcon,
-      onPress: showComingSoon,
     },
   ];
 
@@ -235,25 +217,9 @@ export default function ProfileScreen({
               style={styles.loading}
             />
           ) : profile ? (
-            <>
-              <Text style={styles.name}>
-                {profile.fullName.toUpperCase()}
-              </Text>
-
-              <View style={styles.metaRow}>
-                <Text style={styles.metaText}>
-                  {maskPhone(profile.phone)}
-                </Text>
-
-                <View style={styles.metaDot} />
-
-                <View style={styles.codeChip}>
-                  <Text style={styles.codeText}>
-                    {profile.code}
-                  </Text>
-                </View>
-              </View>
-            </>
+            <Text style={styles.name}>
+              {profile.fullName.toUpperCase()}
+            </Text>
           ) : (
             <Text style={styles.name}>
               Chưa có hồ sơ
@@ -294,12 +260,6 @@ export default function ProfileScreen({
             </View>
           </View>
 
-          <Text style={styles.sectionLabel}>
-            THÔNG TIN PHÁP LÝ
-          </Text>
-
-          {renderMenuCard(legalItems)}
-
           <TouchableOpacity
             style={styles.logoutButton}
             activeOpacity={0.85}
@@ -336,7 +296,7 @@ const styles = StyleSheet.create({
 
   header: {
     alignItems: 'center',
-    paddingBottom: 28,
+    paddingBottom: 20,
     borderBottomLeftRadius: 36,
     borderBottomRightRadius: 36,
   },
@@ -383,40 +343,6 @@ const styles = StyleSheet.create({
     marginTop: 14,
     fontFamily: FONTS.BOLD,
     fontSize: 22,
-    letterSpacing: 0.5,
-    color: COLORS.SURFACE,
-  },
-
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 8,
-  },
-
-  metaText: {
-    fontFamily: FONTS.REGULAR,
-    fontSize: 13,
-    color: '#E3F0FB',
-  },
-
-  metaDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#E3F0FB',
-  },
-
-  codeChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 9999,
-    backgroundColor: 'rgba(255, 255, 255, 0.28)',
-  },
-
-  codeText: {
-    fontFamily: FONTS.BOLD,
-    fontSize: 12,
     letterSpacing: 0.5,
     color: COLORS.SURFACE,
   },

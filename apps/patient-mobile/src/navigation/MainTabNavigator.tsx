@@ -1,4 +1,4 @@
-import { StyleSheet, Text as RNText, View } from 'react-native';
+import { Alert, StyleSheet, Text as RNText, View } from 'react-native';
 import { useNavigation, type CompositeNavigationProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
@@ -6,13 +6,14 @@ import {
   type BottomTabNavigationProp,
 } from '@react-navigation/bottom-tabs';
 import HomeScreen from '../screens/home/HomeScreen';
+import DoctorSearchScreen from '../screens/search/DoctorSearchScreen';
 import HealthRecordScreen from '../screens/records/HealthRecordScreen';
 import ProfileScreen from '../screens/users/ProfileScreen';
 import PlaceholderScreen from '../components/PlaceholderScreen';
 import {
   BellIcon,
   HomeIcon,
-  LayersIcon,
+  SearchIcon,
   UserIcon,
   type IconComponent,
 } from '../components/icons';
@@ -20,18 +21,22 @@ import { COLORS, FONTS } from '../constants/theme';
 import { MAIN_TABS, ROOT_ROUTES } from './routes';
 import type { MainTabParamList, RootStackParamList } from './types';
 
-const UNREAD_NOTIFICATION_COUNT = 9;
-const MAX_BADGE_COUNT = 9;
+const MAX_BADGE_COUNT = 99;
 
 const FEATURE_ROUTES = {
-  booking: ROOT_ROUTES.BOOKING_PROFILE,
+  booking: ROOT_ROUTES.SELECT_SPECIALTY,
   'booking-history': ROOT_ROUTES.APPOINTMENT_HISTORY,
   chatbot: ROOT_ROUTES.AI_CHAT,
-  'health-record': MAIN_TABS.HEALTH_RECORD,
-  rating: ROOT_ROUTES.RATING,
-  payment: ROOT_ROUTES.PAYMENT,
+  'health-record': ROOT_ROUTES.HEALTH_RECORD,
+  rating: ROOT_ROUTES.REVIEW_LIST,
   invoice: ROOT_ROUTES.INVOICE_LIST,
-  search: ROOT_ROUTES.SEARCH,
+} as const;
+
+const HEALTH_CATEGORY_ROUTES = {
+  VISIT_HISTORY: ROOT_ROUTES.VISIT_HISTORY,
+  LAB_RESULTS: ROOT_ROUTES.LAB_RESULTS,
+  PRESCRIPTIONS: ROOT_ROUTES.PRESCRIPTION,
+  PRESCRIPTION: ROOT_ROUTES.PRESCRIPTION,
 } as const;
 
 type TabNavigation = CompositeNavigationProp<
@@ -80,11 +85,57 @@ function HomeTab() {
     navigation.navigate(ROOT_ROUTES.AI_CHAT as never);
   };
 
-  return <HomeScreen onPressFeature={handlePressFeature} onPressSearch={handlePressSearch} onPressAiChat={handlePressAiChat} />;
+  return (
+    <HomeScreen
+      onPressFeature={handlePressFeature}
+      onPressSearch={handlePressSearch}
+      onPressAiChat={handlePressAiChat}
+    />
+  );
+}
+
+function LookupTab() {
+  const navigation = useNavigation<TabNavigation>();
+
+  return (
+    <DoctorSearchScreen
+      onPressBack={() => navigation.navigate(MAIN_TABS.HOME)}
+      onPressBook={(doctor) =>
+        navigation.navigate(ROOT_ROUTES.SELECT_SPECIALTY, {
+          doctorId: doctor.id,
+          specialtyId: doctor.specialtyId,
+        })
+      }
+      onPressAskAI={() => navigation.navigate(ROOT_ROUTES.AI_CHAT as never)}
+      onPressViewDetail={(doctor) =>
+        navigation.navigate(ROOT_ROUTES.DOCTOR_DETAIL, { doctorId: doctor.id })
+      }
+    />
+  );
+}
+
+function HealthRecordTab() {
+  const navigation = useNavigation<TabNavigation>();
+
+  return (
+    <HealthRecordScreen
+      onPressBack={() => navigation.navigate(MAIN_TABS.HOME)}
+      onPressCategory={(category) => {
+        const normalizedId = category.id.trim().toUpperCase();
+        const route =
+          HEALTH_CATEGORY_ROUTES[normalizedId as keyof typeof HEALTH_CATEGORY_ROUTES];
+        if (route) {
+          navigation.navigate(route as never);
+        } else {
+          Alert.alert('Thông báo', 'Chức năng đang được phát triển');
+        }
+      }}
+    />
+  );
 }
 
 type ProfileTabProps = {
-  onSignOut?: () => void;
+  onSignOut?: () => void | Promise<void>;
 };
 
 function ProfileTab({ onSignOut }: ProfileTabProps) {
@@ -93,14 +144,14 @@ function ProfileTab({ onSignOut }: ProfileTabProps) {
   return (
     <ProfileScreen
       onPressPersonalInfo={() => navigation.navigate(ROOT_ROUTES.PERSONAL_INFO as never)}
-      onPressChangePassword={() => navigation.navigate(ROOT_ROUTES.CHANGE_PASSWORD as never) } 
+      onPressChangePassword={() => navigation.navigate(ROOT_ROUTES.CHANGE_PASSWORD as never)}
       onSignOut={onSignOut}
     />
   );
 }
 
 type MainTabNavigatorProps = {
-  onSignOut?: () => void;
+  onSignOut?: () => void | Promise<void>;
 };
 
 export default function MainTabNavigator({ onSignOut }: MainTabNavigatorProps) {
@@ -131,22 +182,20 @@ export default function MainTabNavigator({ onSignOut }: MainTabNavigatorProps) {
         name={MAIN_TABS.NOTIFICATIONS}
         options={{
           tabBarLabel: 'Thông báo',
-          tabBarIcon: ({ color }) => (
-            <TabIcon Icon={BellIcon} color={color} badgeCount={UNREAD_NOTIFICATION_COUNT} />
-          ),
+          tabBarIcon: ({ color }) => <TabIcon Icon={BellIcon} color={color} />,
         }}
       >
         {() => <PlaceholderScreen title="Thông báo" />}
       </Tab.Screen>
 
       <Tab.Screen
-        name={MAIN_TABS.FUNCTIONS}
+        name={MAIN_TABS.LOOKUP}
         options={{
-          tabBarLabel: 'Chức năng',
-          tabBarIcon: ({ color }) => <TabIcon Icon={LayersIcon} color={color} />,
+          tabBarLabel: 'Tra cứu',
+          tabBarIcon: ({ color }) => <TabIcon Icon={SearchIcon} color={color} />,
         }}
       >
-        {() => <PlaceholderScreen title="Chức năng" />}
+        {() => <LookupTab />}
       </Tab.Screen>
 
       <Tab.Screen
@@ -159,10 +208,11 @@ export default function MainTabNavigator({ onSignOut }: MainTabNavigatorProps) {
         {() => <ProfileTab onSignOut={onSignOut} />}
       </Tab.Screen>
 
-      <Tab.Screen name={MAIN_TABS.HEALTH_RECORD} options={{ tabBarItemStyle: styles.hiddenTab }}>
-        {({ navigation }) => (
-          <HealthRecordScreen onPressBack={() => navigation.navigate(MAIN_TABS.HOME)} />
-        )}
+      <Tab.Screen
+        name={MAIN_TABS.HEALTH_RECORD_TAB}
+        options={{ tabBarItemStyle: styles.hiddenTab }}
+      >
+        {() => <HealthRecordTab />}
       </Tab.Screen>
     </Tab.Navigator>
   );

@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
+import { PaginationDto } from '../../common/dto/pagination.dto';
 import { PaginationUtils } from '../../common/utils/pagination.utils';
 import { PrismaService } from '../database/services/prisma.service';
 import { sqlTable } from '../database/utils/sql-table';
@@ -97,6 +98,20 @@ export class InvoiceQueriesService {
     `;
   }
 
+  private async patientIdsOf(
+    tx: Prisma.TransactionClient,
+    userId: string,
+  ): Promise<Prisma.Sql | null> {
+    const patients = await tx.patient.findMany({
+      where: { userId },
+      select: { id: true },
+    });
+    if (patients.length === 0) return null;
+    return Prisma.join(
+      patients.map((patient) => Prisma.sql`${patient.id}::uuid`),
+    );
+  }
+
   async list(query: InvoiceQueryDto) {
     if (
       !!query.createdFrom !== !!query.createdTo ||
@@ -149,6 +164,30 @@ export class InvoiceQueriesService {
     };
   }
 
+  async listForPatient(query: PaginationDto, userId: string) {
+    const page = new PaginationUtils().extractSkipTakeFromPagination(query);
+    const [items, total] = await this.prisma.$transaction(
+      async (tx) => {
+        const patientIds = await this.patientIdsOf(tx, userId);
+        if (!patientIds) return [[] as InvoiceSummary[], 0] as const;
+        const where = Prisma.sql`patient_id IN (${patientIds})`;
+        const items = await tx.$queryRaw<InvoiceSummary[]>(Prisma.sql`
+        ${this.billingSql()} ${this.selectSql()} WHERE ${where}
+        ORDER BY created_at DESC, id DESC LIMIT ${page.take} OFFSET ${page.skip}
+      `);
+        const counts = await tx.$queryRaw<{ total: number }[]>(Prisma.sql`
+        ${this.billingSql()} SELECT COUNT(*)::int AS total FROM billing WHERE ${where}
+      `);
+        return [items, counts[0]?.total ?? 0] as const;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+    return {
+      items,
+      pagination: page.convertPaginationResponseDtoFromTotalRecords(total),
+    };
+  }
+
   async get(id: string) {
     return this.prisma.$transaction(
       async (tx) => {
@@ -179,6 +218,22 @@ export class InvoiceQueriesService {
             amount: t.amount.toString(),
           })),
         };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  async getForPatient(id: string, userId: string) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const patientIds = await this.patientIdsOf(tx, userId);
+        if (!patientIds) throw new NotFoundException('Invoice not found');
+        const [invoice] = await tx.$queryRaw<InvoiceSummary[]>(Prisma.sql`
+        ${this.billingSql()} ${this.selectSql()}
+        WHERE id = ${id}::uuid AND patient_id IN (${patientIds})
+      `);
+        if (!invoice) throw new NotFoundException('Invoice not found');
+        return invoice;
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );

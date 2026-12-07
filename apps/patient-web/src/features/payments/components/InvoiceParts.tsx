@@ -226,6 +226,23 @@ export function HeaderCard({ inv }: { inv: Invoice }) {
   );
 }
 
+export function InvoiceDocument({ inv }: { inv: Invoice }) {
+  return (
+    <div className="space-y-6">
+      <HeaderCard inv={inv} />
+      <div className="grid items-start gap-6 lg:grid-cols-[320px_1fr]">
+        <aside className="lg:sticky lg:top-32">
+          <DoctorPanel inv={inv} />
+        </aside>
+        <div className="space-y-6">
+          <BillTable inv={inv} />
+          <Settlement inv={inv} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function BackLink() {
   return (
     <Link href="/lich-su-lich-hen" className="text-xs font-bold text-[#0A5A84] hover:underline">

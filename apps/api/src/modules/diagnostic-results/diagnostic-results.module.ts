@@ -5,10 +5,14 @@ import { DatabaseModule } from '../database/database.module';
 import { DiagnosticResultFilesService } from './diagnostic-result-files.service';
 import { DiagnosticResultsController } from './diagnostic-results.controller';
 import { DiagnosticResultsService } from './diagnostic-results.service';
+import { PatientDiagnosticResultFilesController } from './patient-diagnostic-result-files.controller';
 
 @Module({
   imports: [DatabaseModule, AuditLogsModule, ExaminationsModule],
-  controllers: [DiagnosticResultsController],
+  controllers: [
+    DiagnosticResultsController,
+    PatientDiagnosticResultFilesController,
+  ],
   providers: [DiagnosticResultsService, DiagnosticResultFilesService],
 })
 export class DiagnosticResultsModule {}

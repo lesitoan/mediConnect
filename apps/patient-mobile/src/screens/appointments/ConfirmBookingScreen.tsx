@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -20,45 +19,38 @@ import ScreenContainer from '../../components/ScreenContainer';
 import ScreenHeader from '../../components/ScreenHeader';
 import { UserIcon } from '../../components/icons';
 import {
-  BanknoteIcon,
   BuildingIcon,
   CalendarIcon,
   CheckIcon,
   ClipboardListIcon,
   InfoFilledIcon,
-  InfoIcon,
-  MedicalSquareIcon,
   ShieldFilledIcon,
   SPECIALTY_ICONS,
   UserCheckIcon,
 } from '../../components/bookingIcons';
 import { COLORS, FONTS } from '../../constants/theme';
+import { getApiErrorMessage } from '../../services/apiClient';
 import {
   createAppointment,
   type CreatedAppointment,
 } from '../../services/bookingService';
 import type { Profile } from '../../services/profileService';
 import type { Doctor, ScheduleDay, TimeSlot } from '../../services/scheduleService';
-import type { Specialty, SpecialtyService } from '../../services/specialtyService';
+import type { Specialty } from '../../services/specialtyService';
 
 function Text(props: TextProps) {
   return <RNText allowFontScaling={false} {...props} />;
 }
 
-type BookingProfile = Profile & {
-  birthDate?: string;
-  gender?: string;
-  nationalId?: string;
-};
+type BookingProfile = Profile;
 
-const BOOKING_STEPS = ['Hồ sơ', 'Khoa khám', 'Bác sĩ', 'Xác nhận'];
-const CURRENT_STEP_INDEX = 3;
+const BOOKING_STEPS = ['Chọn khoa & bác sĩ', 'Chọn ngày & giờ', 'Xác nhận'];
+const CURRENT_STEP_INDEX = 2;
 const SCREEN_PADDING = 16;
 const CONFIRM_GRADIENT = ['#3B8CCB', '#0A5C8E'] as const;
 const STRIP_GRADIENT = ['#0A5A8C', '#5AB3E3'] as const;
 const NAVY = '#12395C';
 const MUTED_TEXT = '#8A96A8';
-const LINK_TEAL = '#0E7C86';
 const ICON_CIRCLE_BACKGROUND = '#DCEBFA';
 const SUCCESS_TEXT = '#1E9E6A';
 const SUCCESS_BACKGROUND = '#E3F7EE';
@@ -68,11 +60,6 @@ const WARNING_TEXT = '#8A4B00';
 const WARNING_ICON = '#E8A317';
 const MASK_DOT = '●';
 const PLACEHOLDER_VALUE = '—';
-
-const SAMPLE_LOCATION = {
-  room: 'Phòng 302, Tầng 3, Tòa A',
-  facility: 'Trung tâm Kỹ thuật cao MediConnect',
-};
 
 const WEEKDAY_NAMES: Record<string, string> = {
   'Thứ 2': 'Thứ Hai',
@@ -90,7 +77,6 @@ const GENDER_NAMES: Record<string, string> = {
 };
 
 const pad = (value: number) => String(value).padStart(2, '0');
-const formatFee = (value: number) => `${String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} đ`;
 
 const maskValue = (value: string, visibleStart: number, visibleEnd: number) => {
   if (value.length <= visibleStart + visibleEnd) return value;
@@ -174,18 +160,9 @@ function DetailRow({ icon, label, value, subValue, isValueLarge }: DetailRowProp
   );
 }
 
-function DashedDivider() {
-  return (
-    <View style={styles.dashedClip}>
-      <View style={styles.dashedLine} />
-    </View>
-  );
-}
-
 type ConfirmBookingScreenProps = {
   profile: BookingProfile;
   specialty: Specialty;
-  service: SpecialtyService;
   doctor: Doctor;
   day: ScheduleDay;
   slot: TimeSlot;
@@ -196,7 +173,7 @@ type ConfirmBookingScreenProps = {
 
 export default function ConfirmBookingScreen({
   profile,
-  service,
+  specialty,
   doctor,
   day,
   slot,
@@ -208,6 +185,7 @@ export default function ConfirmBookingScreen({
   const [note, setNote] = useState('');
   const [hasAgreed, setHasAgreed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const StethoscopeIcon = SPECIALTY_ICONS.STETHOSCOPE;
 
   const weekdayName = WEEKDAY_NAMES[day.weekdayLabel] ?? day.weekdayLabel;
@@ -224,19 +202,14 @@ export default function ConfirmBookingScreen({
     if (!canConfirm) return;
     try {
       setIsSubmitting(true);
+      setErrorMessage(null);
       const appointment = await createAppointment({
-        profileId: profile.id,
-        serviceId: service.id,
-        doctorId: doctor.id,
-        dateKey: day.dateKey,
-        slotId: slot.id,
-        startTime: slot.startTime,
-        endTime: slot.endTime,
-        note: note.trim(),
+        appointmentSlotId: slot.id,
+        ...(note.trim() ? { reason: note.trim() } : {}),
       });
       onConfirmed?.(appointment);
-    } catch {
-      Alert.alert('Không thể đặt hẹn', 'Vui lòng thử lại sau.');
+    } catch (error: unknown) {
+      setErrorMessage(getApiErrorMessage(error, 'Không thể đặt lịch. Vui lòng thử lại.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -271,14 +244,17 @@ export default function ConfirmBookingScreen({
             icon={<UserIcon size={18} color={COLORS.PRIMARY_LIGHT} />}
             right={
               <View style={styles.codeBadge}>
-                <Text style={styles.codeBadgeText}>{profile.code}</Text>
+                <Text style={styles.codeBadgeText}>{profile.code || PLACEHOLDER_VALUE}</Text>
               </View>
             }
             hasStrip
           >
             <InfoRow label="Họ và tên" value={profile.fullName.toUpperCase()} isHighlighted />
             <InfoRow label="Ngày sinh & Giới tính" value={birthAndGender} />
-            <InfoRow label="Số điện thoại" value={maskValue(profile.phone, 3, 3)} />
+            <InfoRow
+              label="Số điện thoại"
+              value={profile.phone ? maskValue(profile.phone, 3, 3) : PLACEHOLDER_VALUE}
+            />
             <InfoRow
               label="Số CCCD / Định danh"
               value={profile.nationalId ? maskValue(profile.nationalId, 6, 0) : PLACEHOLDER_VALUE}
@@ -319,38 +295,8 @@ export default function ConfirmBookingScreen({
             <DetailRow
               icon={<BuildingIcon size={16} color={COLORS.PRIMARY} />}
               label="Địa điểm"
-              value={SAMPLE_LOCATION.room}
-              subValue={SAMPLE_LOCATION.facility}
+              value={specialty.roomCode ? `Phòng ${specialty.roomCode}` : PLACEHOLDER_VALUE}
             />
-            <DetailRow
-              icon={<MedicalSquareIcon size={16} color={COLORS.PRIMARY} />}
-              label="Dịch vụ"
-              value={`Khám chuyên khoa ${service.name}`}
-            />
-          </SectionCard>
-
-          <SectionCard
-            title="Chi phí khám dự kiến"
-            icon={<BanknoteIcon size={18} color={COLORS.PRIMARY_LIGHT} />}
-            right={<Text style={styles.payLater}>Thanh toán sau</Text>}
-          >
-            <View style={styles.costRow}>
-              <Text style={styles.infoLabel}>Phí khám chuyên gia</Text>
-              <Text style={styles.costValue}>{formatFee(service.minFee)}</Text>
-            </View>
-            <View style={styles.costRow}>
-              <View style={styles.costLabelRow}>
-                <Text style={styles.infoLabel}>BHYT & Bảo lãnh viện phí</Text>
-                <InfoIcon size={13} color={MUTED_TEXT} />
-              </View>
-              <Text style={styles.costLink}>Giảm trừ trực tiếp tại quầy</Text>
-            </View>
-            <DashedDivider />
-            <View style={styles.totalRow}>
-              <Text style={styles.totalLabel}>Tạm tính tại viện</Text>
-              <Text style={styles.totalValue}>{formatFee(service.minFee)}</Text>
-            </View>
-            <Text style={styles.totalNote}>Chưa bao gồm xét nghiệm nếu có chỉ định</Text>
           </SectionCard>
 
           <View style={styles.card}>
@@ -369,6 +315,7 @@ export default function ConfirmBookingScreen({
                 placeholderTextColor={COLORS.PLACEHOLDER}
                 multiline
                 textAlignVertical="top"
+                maxLength={1000}
               />
             </View>
           </View>
@@ -397,6 +344,7 @@ export default function ConfirmBookingScreen({
               MediConnect.
             </Text>
           </TouchableOpacity>
+          {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
         </ScrollView>
 
         <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
@@ -413,14 +361,14 @@ export default function ConfirmBookingScreen({
                 ) : (
                   <>
                     <UserCheckIcon size={20} color={COLORS.SURFACE} />
-                    <Text style={styles.confirmText}>XÁC NHẬN ĐẶT HẸN</Text>
+                    <Text style={styles.confirmText}>Xác nhận đặt lịch</Text>
                   </>
                 )}
               </LinearGradient>
             ) : (
               <View style={[styles.confirmButton, styles.confirmDisabled]}>
                 <UserCheckIcon size={20} color={COLORS.SURFACE} />
-                <Text style={styles.confirmText}>XÁC NHẬN ĐẶT HẸN</Text>
+                <Text style={styles.confirmText}>Xác nhận đặt lịch</Text>
               </View>
             )}
           </TouchableOpacity>
@@ -535,34 +483,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.TEXT_MUTED,
   },
-  payLater: { fontFamily: FONTS.BOLD, fontSize: 13, color: LINK_TEAL },
-  costRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingVertical: 7,
-  },
-  costLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  costValue: { fontFamily: FONTS.BOLD, fontSize: 13, color: COLORS.TEXT },
-  costLink: { fontFamily: FONTS.SEMI_BOLD, fontSize: 13, color: LINK_TEAL },
-  dashedClip: { height: 1, marginVertical: 8, overflow: 'hidden' },
-  dashedLine: {
-    height: 2,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: '#C9D6E4',
-    borderRadius: 0,
-  },
-  totalRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 6,
-  },
-  totalLabel: { fontFamily: FONTS.BOLD, fontSize: 14, color: COLORS.TEXT },
-  totalValue: { fontFamily: FONTS.BOLD, fontSize: 22, color: COLORS.PRIMARY },
-  totalNote: { marginTop: 4, fontFamily: FONTS.REGULAR, fontSize: 12, color: MUTED_TEXT },
   noteHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
   noteTitle: { fontFamily: FONTS.BOLD, fontSize: 14, color: COLORS.TEXT },
   optionalText: { fontFamily: FONTS.REGULAR, fontSize: 12, color: MUTED_TEXT },
@@ -620,5 +540,12 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   confirmDisabled: { backgroundColor: '#B8C4D2' },
+  errorText: {
+    fontFamily: FONTS.SEMI_BOLD,
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#C5393F',
+    textAlign: 'center',
+  },
   confirmText: { fontFamily: FONTS.BOLD, fontSize: 15, letterSpacing: 0.3, color: COLORS.SURFACE },
 });

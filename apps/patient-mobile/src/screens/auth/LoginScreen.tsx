@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -13,6 +14,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import ScreenContainer from '../../components/ScreenContainer';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import { getApiErrorMessage } from '../../services/authService';
 
 const COLORS = {
   BACKGROUND: '#F6F9FF',
@@ -65,8 +67,6 @@ function createIcon(render: () => ReactNode) {
   };
 }
 
-const ArrowLeftIcon = createIcon(() => <Path d="M19 12H5M12 19l-7-7 7-7" />);
-
 const HelpIcon = createIcon(() => (
   <>
     <Circle cx="12" cy="12" r="10" />
@@ -118,22 +118,33 @@ const HeartPulseIcon = createIcon(() => (
 type Language = 'VIE' | 'EN';
 
 type LoginScreenProps = {
-  onPressBack?: () => void;
   onPressHelp?: () => void;
   onPressRegister?: () => void;
   onPressForgotPassword?: () => void;
-  onLoginSuccess?: (phone: string) => void; // FIX
+  onLogin: (phone: string, password: string) => Promise<void>;
+  onRequireVerification?: (phone: string) => Promise<void>;
 };
 
 const LANGUAGES: Language[] = ['VIE', 'EN'];
-const PHONE_PATTERN = /^(0|\+84)\d{9}$/;
+const PHONE_PATTERN = /^(?:0|\+84)[35789]\d{8}$/;
+const UNVERIFIED_PATTERN =
+  /chưa\s*(được\s*)?(xác\s*thực|kích\s*hoạt)|not\s*verified|unverified|not\s*activated|inactive/i;
+
+const isUnverifiedAccountError = (error: unknown, message: string) => {
+  if (UNVERIFIED_PATTERN.test(message)) return true;
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = String((error as { code?: unknown }).code ?? '');
+    return /UNVERIFIED|NOT_VERIFIED|NOT_ACTIVATED/i.test(code);
+  }
+  return false;
+};
 
 export default function LoginScreen({
-  onPressBack,
   onPressHelp,
   onPressRegister,
   onPressForgotPassword,
-  onLoginSuccess, // FIX
+  onLogin,
+  onRequireVerification,
 }: LoginScreenProps) {
   const [language, setLanguage] = useState<Language>('VIE');
   const [phone, setPhone] = useState('');
@@ -144,22 +155,74 @@ export default function LoginScreen({
   const [isFocusedPassword, setIsFocusedPassword] = useState(false);
   const [phoneError, setPhoneError] = useState('');
   const [passwordError, setPasswordError] = useState('');
+  const [requestError, setRequestError] = useState('');
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSendingOtp, setIsSendingOtp] = useState(false);
 
   const validate = () => {
-    const nextPhoneError = PHONE_PATTERN.test(phone) ? '' : 'Số điện thoại không hợp lệ';
+    const nextPhoneError = PHONE_PATTERN.test(
+      phone.trim().replace(/[ -]/g, ''),
+    )
+      ? ''
+      : 'Số điện thoại không hợp lệ';
     const nextPasswordError = password.length >= 6 ? '' : 'Mật khẩu tối thiểu 6 ký tự';
     setPhoneError(nextPhoneError);
     setPasswordError(nextPasswordError);
     return !nextPhoneError && !nextPasswordError;
   };
 
-  const handleLogin = () => {
-    if (!validate()) return;
-    if (onLoginSuccess) { // FIX
-      onLoginSuccess(phone); // FIX
-      return; // FIX
-    } // FIX
-    Alert.alert('Đăng nhập', `Số điện thoại: ${phone}`);
+  const handleSendVerificationOtp = async (targetPhone: string) => {
+    if (!onRequireVerification || isSendingOtp) return;
+    setIsSendingOtp(true);
+    setRequestError('');
+    try {
+      await onRequireVerification(targetPhone);
+    } catch (error) {
+      setRequestError(getApiErrorMessage(error, 'Không thể gửi mã OTP xác thực.'));
+    } finally {
+      setIsSendingOtp(false);
+    }
+  };
+
+  const handleLogin = async () => {
+    if (!validate() || isSubmitting) return;
+    const trimmedPhone = phone.trim();
+    setIsSubmitting(true);
+    setRequestError('');
+    setNeedsVerification(false);
+    try {
+      await onLogin(trimmedPhone, password);
+    } catch (error) {
+      const message = getApiErrorMessage(error, 'Không thể đăng nhập.');
+      setRequestError(message);
+      if (onRequireVerification && isUnverifiedAccountError(error, message)) {
+        setNeedsVerification(true);
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+          if (
+            window.confirm(
+              'Tài khoản chưa được xác thực OTP. Bấm OK để gửi mã OTP xác thực ngay.',
+            )
+          ) {
+            void handleSendVerificationOtp(trimmedPhone);
+          }
+        } else {
+          Alert.alert(
+            'Tài khoản chưa xác thực',
+            'Tài khoản của bạn chưa được xác thực OTP. Bấm OK để gửi mã OTP xác thực ngay.',
+            [
+              { text: 'Hủy', style: 'cancel' },
+              {
+                text: 'OK',
+                onPress: () => void handleSendVerificationOtp(trimmedPhone),
+              },
+            ],
+          );
+        }
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -179,9 +242,7 @@ export default function LoginScreen({
             showsVerticalScrollIndicator={false}
           >
             <View style={styles.topBar}>
-              <TouchableOpacity style={styles.circleButton} onPress={onPressBack}>
-                <ArrowLeftIcon size={20} color={COLORS.PRIMARY} />
-              </TouchableOpacity>
+              <View style={styles.topBarSpacer} />
 
               <View style={styles.languageSwitch}>
                 {LANGUAGES.map((item) => {
@@ -239,7 +300,11 @@ export default function LoginScreen({
                     placeholderTextColor={COLORS.PLACEHOLDER}
                     keyboardType="phone-pad"
                     value={phone}
-                    onChangeText={setPhone}
+                    onChangeText={(value) => {
+                      setPhone(value);
+                      setRequestError('');
+                      setNeedsVerification(false);
+                    }}
                     onFocus={() => setIsFocusedPhone(true)}
                     onBlur={() => setIsFocusedPhone(false)}
                   />
@@ -264,7 +329,11 @@ export default function LoginScreen({
                     secureTextEntry={isPasswordHidden}
                     autoCapitalize="none"
                     value={password}
-                    onChangeText={setPassword}
+                    onChangeText={(value) => {
+                      setPassword(value);
+                      setRequestError('');
+                      setNeedsVerification(false);
+                    }}
                     onFocus={() => setIsFocusedPassword(true)}
                     onBlur={() => setIsFocusedPassword(false)}
                   />
@@ -281,6 +350,20 @@ export default function LoginScreen({
                 </View>
                 {!!passwordError && <Text style={styles.errorText}>{passwordError}</Text>}
               </View>
+              {!!requestError && <Text style={styles.errorText}>{requestError}</Text>}
+              {needsVerification && onRequireVerification && (
+                <TouchableOpacity
+                  style={styles.verifyButton}
+                  disabled={isSendingOtp}
+                  onPress={() => void handleSendVerificationOtp(phone.trim())}
+                >
+                  {isSendingOtp ? (
+                    <ActivityIndicator size="small" color={COLORS.PRIMARY} />
+                  ) : (
+                    <Text style={styles.verifyButtonText}>Gửi mã OTP xác thực</Text>
+                  )}
+                </TouchableOpacity>
+              )}
 
               <View style={styles.optionsRow}>
                 <TouchableOpacity
@@ -298,14 +381,22 @@ export default function LoginScreen({
                 </TouchableOpacity>
               </View>
 
-              <TouchableOpacity activeOpacity={0.85} onPress={handleLogin}>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => void handleLogin()}
+                disabled={isSubmitting || isSendingOtp}
+              >
                 <LinearGradient
                   colors={[COLORS.BUTTON_GRADIENT_START, COLORS.BUTTON_GRADIENT_END]}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 0 }}
                   style={styles.primaryButton}
                 >
-                  <Text style={styles.primaryButtonText}>Đăng nhập</Text>
+                  {isSubmitting ? (
+                    <ActivityIndicator color={COLORS.ON_PRIMARY} />
+                  ) : (
+                    <Text style={styles.primaryButtonText}>Đăng nhập</Text>
+                  )}
                 </LinearGradient>
               </TouchableOpacity>
             </View>
@@ -330,6 +421,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: 4,
     paddingBottom: 8,
+  },
+  topBarSpacer: {
+    width: 40,
+    height: 40,
   },
   circleButton: {
     width: 40,
@@ -422,10 +517,27 @@ const styles = StyleSheet.create({
   inputWrapperError: { borderColor: COLORS.DANGER },
   textInput: { flex: 1, height: 44, fontFamily: FONTS.REGULAR, fontSize: 14, color: COLORS.TEXT },
   errorText: { fontFamily: FONTS.REGULAR, fontSize: 12, color: COLORS.DANGER, marginTop: 4 },
+  verifyButton: {
+    marginTop: 10,
+    marginBottom: 8,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.PRIMARY,
+    backgroundColor: COLORS.PRIMARY_TINT,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  verifyButtonText: {
+    fontFamily: FONTS.SEMI_BOLD,
+    fontSize: 13,
+    color: COLORS.PRIMARY,
+  },
   optionsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginTop: 8,
     marginBottom: 20,
   },
   rememberRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },

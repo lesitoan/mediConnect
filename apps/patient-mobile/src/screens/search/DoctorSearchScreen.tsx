@@ -1,5 +1,6 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   ScrollView,
   StyleSheet,
@@ -9,15 +10,12 @@ import {
   View,
   type TextProps,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle, Path } from 'react-native-svg';
 import ScreenContainer from '../../components/ScreenContainer';
 import {
   ArrowLeftIcon,
   BotIcon,
   BriefcaseMedicalIcon,
-  CalendarIcon,
-  ChevronRightIcon,
   HeartPulseIcon,
   HelpCircleIcon,
   SearchIcon,
@@ -27,137 +25,56 @@ import {
   XCircleIcon,
 } from '../../components/icons';
 import { COLORS, FONTS } from '../../constants/theme';
-
+import {
+  getSearchDoctors,
+  getSearchSpecialties,
+  type SearchDoctor,
+  type SearchSpecialty,
+} from '../../services/doctorSearchService';
 
 function Text(props: TextProps) {
   return <RNText allowFontScaling={false} {...props} />;
 }
 
-
-const NAVY = '#025C8E';
+const NAVY = '#005B8D';
 const STAR = '#F59E0B';
-const GREEN = '#19B87A';
-const BUTTON_GRADIENT = ['#3F82B5', '#2B72A6'] as const;
-const ACTIVE_CARD_GRADIENT = ['#2F7FB8', '#025C8E'] as const;
+const GREEN = '#16A34A';
+const GREEN_BG = '#E6F7EE';
+const BLUE_BG = '#E8F3FC';
 
-
-type TabId = 'specialty' | 'doctor';
-type FilterId = 'all' | 'professor' | 'today';
-type SortId = 'rating' | 'experience';
-type Availability = 'today' | 'tomorrow';
-
-
-export type SearchSpecialty = {
-  id: string;
-  name: string;
-  sub: string;
-};
-
-
-export type SearchDoctor = {
-  id: string;
-  name: string;
-  specialtyId: string;
-  degree: string;
-  isProfessor: boolean;
-  experienceYears: number;
-  position: string;
-  rating: number;
-  reviews: number;
-  availability: Availability;
-  avatarUri?: string;
-};
-
-
-const SPECIALTIES: SearchSpecialty[] = [
-  { id: 'cardio', name: 'Nội Tim Mạch', sub: '12 Chuyên gia' },
-  { id: 'general', name: 'Nội Tổng Quát', sub: 'Toàn diện 24/7' },
-  { id: 'pediatric', name: 'Nhi Khoa', sub: 'Chăm sóc trẻ em' },
-];
-
-
-const DOCTORS: SearchDoctor[] = [
-  {
-    id: 'doc-001',
-    name: 'TS.BS NGUYỄN VĂN YÊN',
-    specialtyId: 'cardio',
-    degree: 'Tiến sĩ, Bác sĩ',
-    isProfessor: true,
-    experienceYears: 26,
-    position: 'Nội tim mạch',
-    rating: 4.9,
-    reviews: 128,
-    availability: 'today',
-  },
-  {
-    id: 'doc-002',
-    name: 'TS.BS LÊ QUANG HUY',
-    specialtyId: 'cardio',
-    degree: 'Tiến sĩ, Bác sĩ',
-    isProfessor: true,
-    experienceYears: 20,
-    position: 'Tim mạch can thiệp',
-    rating: 5.0,
-    reviews: 214,
-    availability: 'tomorrow',
-  },
-  {
-    id: 'doc-003',
-    name: 'PGS.TS TRẦN MAI LOAN',
-    specialtyId: 'pediatric',
-    degree: 'Phó Giáo sư, TS',
-    isProfessor: true,
-    experienceYears: 25,
-    position: 'Trưởng khoa Nhi',
-    rating: 4.9,
-    reviews: 350,
-    availability: 'today',
-  },
-];
-
-
-const FILTERS: { id: FilterId; label: string }[] = [
-  { id: 'all', label: 'Tất cả bác sĩ' },
-  { id: 'professor', label: 'Giáo sư / Tiến sĩ' },
-  { id: 'today', label: 'Có lịch hôm nay' },
-];
-
-
-const SORT_LABELS: Record<SortId, string> = {
-  rating: 'Đánh giá cao',
-  experience: 'Kinh nghiệm',
-};
-
-
+type TabId = 'doctor' | 'specialty';
 const normalize = (value: string) =>
   value
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/đ/g, 'd')
     .replace(/Đ/g, 'D')
     .toLowerCase()
     .trim();
 
-
 function SmileIcon({ color }: { color: string }) {
   return (
-    <Svg width={24} height={24} viewBox="0 0 24 24" fill="none">
+    <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
       <Circle cx={12} cy={12} r={9.5} stroke={color} strokeWidth={2} />
-      <Path d="M8 14c1 1.5 2.3 2.2 4 2.2s3-.7 4-2.2" stroke={color} strokeWidth={2} strokeLinecap="round" />
+      <Path
+        d="M8 14c1 1.5 2.3 2.2 4 2.2s3-.7 4-2.2"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+      />
       <Circle cx={9} cy={9.8} r={1.1} fill={color} />
       <Circle cx={15} cy={9.8} r={1.1} fill={color} />
     </Svg>
   );
 }
 
-
-function SortIcon() {
+function CheckIcon({ color = '#FFFFFF' }: { color?: string }) {
   return (
-    <Svg width={14} height={14} viewBox="0 0 24 24" fill="none">
+    <Svg width={11} height={11} viewBox="0 0 24 24" fill="none">
       <Path
-        d="M7 4v16M7 4 3.5 7.5M7 4l3.5 3.5M17 20V4M17 20l-3.5-3.5M17 20l3.5-3.5"
-        stroke={NAVY}
-        strokeWidth={2.4}
+        d="m5 12.5 4.5 4.5L19 7.5"
+        stroke={color}
+        strokeWidth={3.2}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -165,31 +82,76 @@ function SortIcon() {
   );
 }
 
+type SpecialtyIconKey = 'HEART_PULSE' | 'MEDICAL' | 'STETHOSCOPE' | 'SMILE' | 'EYE';
 
-function CheckIcon({ color = '#FFFFFF' }: { color?: string }) {
+type SpecialtyVisual = {
+  iconKey: SpecialtyIconKey;
+  bg: string;
+  color: string;
+};
+
+const OTHER_SPECIALTY_VISUALS: SpecialtyVisual[] = [
+  { iconKey: 'STETHOSCOPE', bg: '#E8F3FC', color: NAVY },
+  { iconKey: 'HEART_PULSE', bg: '#FEECEF', color: '#D93848' },
+  { iconKey: 'MEDICAL', bg: '#E6F7EE', color: '#16A34A' },
+  { iconKey: 'SMILE', bg: '#FEF6E4', color: '#D97706' },
+];
+
+function getSpecialtyVisual(name: string, index: number): SpecialtyVisual {
+  const normalizedName = normalize(name);
+  if (normalizedName.includes('tim mach')) {
+    return { iconKey: 'HEART_PULSE', bg: '#FEECEF', color: '#D93848' };
+  }
+  if (normalizedName.includes('nhi')) {
+    return { iconKey: 'SMILE', bg: '#E6F7EE', color: '#16A34A' };
+  }
+  if (
+    (normalizedName.includes('noi') || normalizedName.includes('ngoai')) &&
+    (normalizedName.includes('tong quat') || normalizedName.includes('general'))
+  ) {
+    return { iconKey: 'MEDICAL', bg: '#E8F3FC', color: NAVY };
+  }
+  if (normalizedName.includes('da lieu')) {
+    return { iconKey: 'SMILE', bg: '#F3E8FF', color: '#9333EA' };
+  }
+  if (normalizedName.includes('mat')) {
+    return { iconKey: 'EYE', bg: '#FEF6E4', color: '#D97706' };
+  }
+  if (normalizedName.includes('co xuong khop') || normalizedName.includes('xuong khop')) {
+    return { iconKey: 'STETHOSCOPE', bg: '#EAF1F8', color: '#475569' };
+  }
+  if (normalizedName.includes('san') && normalizedName.includes('phu')) {
+    return { iconKey: 'HEART_PULSE', bg: '#FCE7F3', color: '#DB2777' };
+  }
+  if (normalizedName.includes('tai mui hong')) {
+    return { iconKey: 'STETHOSCOPE', bg: '#E0F2FE', color: '#0284C7' };
+  }
+  return OTHER_SPECIALTY_VISUALS[index % OTHER_SPECIALTY_VISUALS.length];
+}
+
+function SpecialtyIcon({
+  iconKey,
+  color,
+}: {
+  iconKey: SpecialtyIconKey;
+  color: string;
+}) {
+  if (iconKey === 'HEART_PULSE') return <HeartPulseIcon size={22} color={color} />;
+  if (iconKey === 'MEDICAL') return <BriefcaseMedicalIcon size={22} color={color} />;
+  if (iconKey === 'STETHOSCOPE') return <StethoscopeIcon size={22} color={color} />;
+  if (iconKey === 'SMILE') return <SmileIcon color={color} />;
   return (
-    <Svg width={12} height={12} viewBox="0 0 24 24" fill="none">
-      <Path d="m5 12.5 4.5 4.5L19 7.5" stroke={color} strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" />
+    <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinejoin="round"
+      />
+      <Circle cx={12} cy={12} r={3} stroke={color} strokeWidth={2} />
     </Svg>
   );
 }
-
-
-function VerifiedDot() {
-  return (
-    <View style={styles.verifiedDot}>
-      <CheckIcon />
-    </View>
-  );
-}
-
-
-function SpecialtyIcon({ id, color }: { id: string; color: string }) {
-  if (id === 'cardio') return <HeartPulseIcon size={22} color={color} />;
-  if (id === 'general') return <BriefcaseMedicalIcon size={22} color={color} />;
-  return <SmileIcon color={color} />;
-}
-
 
 type SearchScreenProps = {
   onPressBack?: () => void;
@@ -201,12 +163,10 @@ type SearchScreenProps = {
   onPressAskAI?: () => void;
 };
 
-
 export default function DoctorSearchScreen({
   onPressBack,
   onPressHelp,
   onPressFilter,
-  onPressAllSpecialties,
   onPressViewDetail,
   onPressBook,
   onPressAskAI,
@@ -214,373 +174,412 @@ export default function DoctorSearchScreen({
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<TabId>('doctor');
   const [specialtyId, setSpecialtyId] = useState<string | null>(null);
-  const [filter, setFilter] = useState<FilterId>('all');
-  const [sort, setSort] = useState<SortId>('rating');
+  const [onlyToday, setOnlyToday] = useState(false);
+  const [sortByRating, setSortByRating] = useState(true);
+  const [specialtyItems, setSpecialties] = useState<SearchSpecialty[]>([]);
+  const [doctorItems, setDoctors] = useState<SearchDoctor[]>([]);
+  const [isLoadingSpecialties, setIsLoadingSpecialties] = useState(true);
+  const [isLoadingDoctors, setIsLoadingDoctors] = useState(true);
+  const [specialtiesError, setSpecialtiesError] = useState<string | null>(null);
+  const [doctorsError, setDoctorsError] = useState<string | null>(null);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    let isActive = true;
 
-  const specialtyName = (id: string) => SPECIALTIES.find((s) => s.id === id)?.name ?? '';
+    getSearchSpecialties(controller.signal)
+      .then((items) => {
+        if (isActive) {
+          setSpecialties(items);
+          setSpecialtiesError(null);
+        }
+      })
+      .catch((error: unknown) => {
+        if (isActive) {
+          setSpecialtiesError(
+            error instanceof Error ? error.message : 'Không thể tải chuyên khoa.',
+          );
+        }
+      })
+      .finally(() => {
+        if (isActive) setIsLoadingSpecialties(false);
+      });
 
+    return () => {
+      isActive = false;
+      controller.abort();
+    };
+  }, []);
 
-  const doctors = useMemo(() => {
+  useEffect(() => {
+    let isActive = true;
+    const controller = new AbortController();
+    setIsLoadingDoctors(true);
+    setDoctorsError(null);
+    const matchingSpecialtyIds = query.trim()
+      ? specialtyItems
+          .filter((item) =>
+            normalize(`${item.name} ${item.sub} ${item.code}`).includes(normalize(query)),
+          )
+          .map((item) => item.id)
+      : [];
+    const timeout = setTimeout(() => {
+      getSearchDoctors(query, specialtyId, matchingSpecialtyIds, controller.signal)
+        .then((items) => {
+          if (isActive) setDoctors(items);
+        })
+        .catch((error: unknown) => {
+          if (isActive) {
+            setDoctorsError(
+              error instanceof Error ? error.message : 'Không thể tải danh sách bác sĩ.',
+            );
+            setDoctors([]);
+          }
+        })
+        .finally(() => {
+          if (isActive) setIsLoadingDoctors(false);
+        });
+    }, 250);
+
+    return () => {
+      isActive = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [query, specialtyId, specialtyItems]);
+
+  const specialtyName = (id: string) =>
+    specialtyItems.find((item) => item.id === id)?.name ?? '';
+
+  const visibleDoctors = useMemo(() => {
     const q = normalize(query);
-    const list = DOCTORS.filter((doc) => {
+    const list = doctorItems.filter((doc) => {
       if (specialtyId && doc.specialtyId !== specialtyId) return false;
-      if (filter === 'professor' && !doc.isProfessor) return false;
-      if (filter === 'today' && doc.availability !== 'today') return false;
+      if (onlyToday && doc.availability !== 'today') return false;
       if (!q) return true;
-      const haystack = normalize(`${doc.name} ${doc.position} ${specialtyName(doc.specialtyId)}`);
+      const haystack = normalize(
+        `${doc.name} ${doc.position} ${doc.degree} ${specialtyName(doc.specialtyId)}`,
+      );
       return haystack.includes(q);
     });
-    return [...list].sort((a, b) =>
-      sort === 'rating'
-        ? b.rating - a.rating || b.reviews - a.reviews
-        : b.experienceYears - a.experienceYears,
-    );
-  }, [query, specialtyId, filter, sort]);
+    return [...list].sort((a, b) => {
+      const primary = sortByRating
+        ? (b.rating ?? -1) - (a.rating ?? -1)
+        : (b.experienceYears ?? -1) - (a.experienceYears ?? -1);
+      return primary || a.name.localeCompare(b.name);
+    });
+  }, [query, specialtyId, onlyToday, sortByRating, specialtyItems, doctorItems, specialtyName]);
 
-
-  const specialties = useMemo(() => {
+  const visibleSpecialties = useMemo(() => {
     const q = normalize(query);
-    if (!q) return SPECIALTIES;
-    return SPECIALTIES.filter((s) => normalize(`${s.name} ${s.sub}`).includes(q));
-  }, [query]);
-
-
-  const handleSelectSpecialty = (id: string) => {
-    setSpecialtyId((prev) => (prev === id ? null : id));
-  };
-
-
-  const renderSpecialtyCard = (item: SearchSpecialty) => {
-    const active = item.id === specialtyId;
-    const content: ReactNode = (
-      <>
-        <View style={[styles.specialtyIconBox, active && styles.specialtyIconBoxActive]}>
-          <SpecialtyIcon id={item.id} color={active ? '#FFFFFF' : NAVY} />
-        </View>
-        <View>
-          <Text style={[styles.specialtyName, active && styles.specialtyNameActive]}>{item.name}</Text>
-          <Text style={[styles.specialtySub, active && styles.specialtySubActive]}>{item.sub}</Text>
-        </View>
-      </>
+    if (!q) return specialtyItems;
+    return specialtyItems.filter((s) =>
+      normalize(`${s.name} ${s.sub} ${s.code}`).includes(q),
     );
-    return (
-      <TouchableOpacity
-        key={item.id}
-        activeOpacity={0.85}
-        onPress={() => handleSelectSpecialty(item.id)}
-      >
-        {active ? (
-          <LinearGradient
-            colors={ACTIVE_CARD_GRADIENT}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.specialtyCard}
-          >
-            {content}
-          </LinearGradient>
-        ) : (
-          <View style={[styles.specialtyCard, styles.specialtyCardIdle]}>{content}</View>
-        )}
-      </TouchableOpacity>
-    );
-  };
+  }, [query, specialtyItems]);
 
+  const isAllActive = !specialtyId && !onlyToday;
+
+  const handlePressFilter = () => {
+    if (onPressFilter) {
+      onPressFilter();
+      return;
+    }
+    setSortByRating((prev) => !prev);
+  };
 
   return (
     <ScreenContainer style={styles.screen}>
       <View style={styles.header}>
         <TouchableOpacity onPress={onPressBack} hitSlop={10} style={styles.headerSide}>
-          <ArrowLeftIcon size={24} color={COLORS.PRIMARY} />
+          <ArrowLeftIcon size={22} color={NAVY} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Tra cứu Chuyên khoa & Bác sĩ</Text>
+        <Text style={styles.headerTitle}>
+          {tab === 'doctor' ? 'Tra cứu Bác sĩ' : 'Tra cứu Chuyên khoa'}
+        </Text>
         <TouchableOpacity
           onPress={onPressHelp}
           hitSlop={10}
           style={[styles.headerSide, styles.headerSideRight]}
         >
-          <HelpCircleIcon size={24} color={COLORS.PRIMARY} />
+          <HelpCircleIcon size={22} color={NAVY} />
         </TouchableOpacity>
       </View>
 
+      <View style={styles.topControls}>
+        <View style={styles.searchRow}>
+          <View style={styles.searchBox}>
+            <SearchIcon size={18} color="#64748B" />
+            <TextInput
+              style={styles.searchInput}
+              placeholder={
+                tab === 'doctor' ? 'Tìm tên bác sĩ, chuyên khoa...' : 'Tìm chuyên khoa...'
+              }
+              placeholderTextColor="#94A3B8"
+              value={query}
+              onChangeText={setQuery}
+              maxLength={100}
+              allowFontScaling={false}
+              returnKeyType="search"
+            />
+            {query.length > 0 ? (
+              <TouchableOpacity hitSlop={10} onPress={() => setQuery('')}>
+                <XCircleIcon size={18} color="#94A3B8" />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+
+          {tab === 'doctor' ? (
+            <TouchableOpacity
+              style={[styles.filterButton, !sortByRating && styles.filterButtonActive]}
+              activeOpacity={0.8}
+              onPress={handlePressFilter}
+            >
+              <SlidersIcon size={20} color={sortByRating ? NAVY : '#FFFFFF'} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+        <View style={styles.segment}>
+          <TouchableOpacity
+            style={[styles.segmentItem, tab === 'doctor' && styles.segmentItemActive]}
+            activeOpacity={0.85}
+            onPress={() => setTab('doctor')}
+          >
+            <StethoscopeIcon size={16} color={tab === 'doctor' ? NAVY : '#64748B'} />
+            <Text style={[styles.segmentText, tab === 'doctor' && styles.segmentTextActive]}>
+              Bác sĩ
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.segmentItem, tab === 'specialty' && styles.segmentItemActive]}
+            activeOpacity={0.85}
+            onPress={() => setTab('specialty')}
+          >
+            <BriefcaseMedicalIcon size={16} color={tab === 'specialty' ? NAVY : '#64748B'} />
+            <Text style={[styles.segmentText, tab === 'specialty' && styles.segmentTextActive]}>
+              Chuyên khoa
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
 
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.searchRow}>
-          <View style={styles.searchBox}>
-            <SearchIcon size={20} color={NAVY} />
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Tìm bác sĩ, chuyên khoa..."
-              placeholderTextColor="#A9B8C8"
-              value={query}
-              onChangeText={setQuery}
-              allowFontScaling={false}
-              returnKeyType="search"
-            />
-            {query.length > 0 ? (
-              <TouchableOpacity hitSlop={10} onPress={() => setQuery('')}>
-                <XCircleIcon size={20} color="#B8C7D8" />
-              </TouchableOpacity>
-            ) : null}
-          </View>
-          <TouchableOpacity style={styles.filterButton} activeOpacity={0.8} onPress={onPressFilter}>
-            <SlidersIcon size={22} color={NAVY} />
-            <View style={styles.filterDot} />
-          </TouchableOpacity>
-        </View>
-
-
-        <View style={styles.segment}>
-          <TouchableOpacity
-            style={[styles.segmentItem, tab === 'specialty' && styles.segmentItemActive]}
-            activeOpacity={0.85}
-            onPress={() => setTab('specialty')}
-          >
-            <BriefcaseMedicalIcon size={16} color={tab === 'specialty' ? NAVY : '#4A5563'} />
-            <Text style={[styles.segmentText, tab === 'specialty' && styles.segmentTextActive]}>
-              Chuyên khoa (24)
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.segmentItem, tab === 'doctor' && styles.segmentItemActive]}
-            activeOpacity={0.85}
-            onPress={() => setTab('doctor')}
-          >
-            <StethoscopeIcon size={16} color={tab === 'doctor' ? NAVY : '#4A5563'} />
-            <Text style={[styles.segmentText, tab === 'doctor' && styles.segmentTextActive]}>
-              Bác sĩ (Hơn 150)
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-
-        {tab === 'specialty' ? (
-          <View style={styles.specialtyList}>
-            {specialties.length === 0 ? (
-              <Text style={styles.emptyText}>Không tìm thấy chuyên khoa phù hợp</Text>
-            ) : (
-              specialties.map((item) => (
-                <TouchableOpacity
-                  key={item.id}
-                  activeOpacity={0.85}
-                  style={styles.specialtyRow}
-                  onPress={() => {
-                    setSpecialtyId(item.id);
-                    setTab('doctor');
-                  }}
-                >
-                  <View style={styles.specialtyIconBox}>
-                    <SpecialtyIcon id={item.id} color={NAVY} />
-                  </View>
-                  <View style={styles.flex}>
-                    <Text style={styles.specialtyName}>{item.name}</Text>
-                    <Text style={styles.specialtySub}>{item.sub}</Text>
-                  </View>
-                  <ChevronRightIcon size={18} color={NAVY} />
-                </TouchableOpacity>
-              ))
-            )}
-          </View>
-        ) : (
+        {tab === 'doctor' ? (
           <>
-            <View style={styles.sectionHeader}>
-              <View style={styles.sectionTitleRow}>
-                <View style={styles.sectionBar} />
-                <Text style={styles.sectionTitle}>Chuyên khoa trọng điểm</Text>
-              </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipScroll}
+            >
               <TouchableOpacity
-                style={styles.sectionLinkRow}
-                hitSlop={8}
-                onPress={onPressAllSpecialties ?? (() => setTab('specialty'))}
+                activeOpacity={0.85}
+                style={[styles.chip, isAllActive && styles.chipActive]}
+                onPress={() => {
+                  setSpecialtyId(null);
+                  setOnlyToday(false);
+                }}
               >
-                <Text style={styles.sectionLink}>Tất cả 24 khoa</Text>
-                <ChevronRightIcon size={14} color={NAVY} />
+                {isAllActive ? <CheckIcon /> : null}
+                <Text style={[styles.chipText, isAllActive && styles.chipTextActive]}>Tất cả</Text>
               </TouchableOpacity>
-            </View>
 
+              <TouchableOpacity
+                activeOpacity={0.85}
+                style={[styles.chip, onlyToday && styles.chipActive]}
+                onPress={() => setOnlyToday((prev) => !prev)}
+              >
+                {onlyToday ? <CheckIcon /> : <View style={styles.liveDot} />}
+                <Text style={[styles.chipText, onlyToday && styles.chipTextActive]}>Hôm nay</Text>
+              </TouchableOpacity>
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.specialtyScroll}
-            >
-              {SPECIALTIES.map(renderSpecialtyCard)}
-            </ScrollView>
-
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.filterScroll}
-            >
-              {FILTERS.map((item) => {
-                const active = item.id === filter;
+              {specialtyItems.map((item) => {
+                const active = specialtyId === item.id;
                 return (
                   <TouchableOpacity
                     key={item.id}
                     activeOpacity={0.85}
-                    style={[styles.filterChip, active && styles.filterChipActive]}
-                    onPress={() => setFilter(item.id)}
+                    style={[styles.chip, active && styles.chipActive]}
+                    onPress={() => setSpecialtyId((prev) => (prev === item.id ? null : item.id))}
                   >
-                    {active ? <CheckIcon /> : item.id === 'today' ? <View style={styles.liveDot} /> : null}
-                    <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
-                      {item.label}
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                      {item.name}
                     </Text>
                   </TouchableOpacity>
                 );
               })}
             </ScrollView>
 
-
-            <TouchableOpacity
-              style={styles.sortRow}
-              hitSlop={8}
-              onPress={() => setSort((prev) => (prev === 'rating' ? 'experience' : 'rating'))}
-            >
-              <SortIcon />
-              <Text style={styles.sortText}>Sắp xếp</Text>
-              <Text style={styles.sortValue}>• {SORT_LABELS[sort]}</Text>
-            </TouchableOpacity>
-
+            {specialtiesError ? <Text style={styles.errorText}>{specialtiesError}</Text> : null}
 
             <View style={styles.doctorList}>
-              {doctors.length === 0 ? (
+              {isLoadingDoctors ? (
+                <View style={styles.stateContainer}>
+                  <ActivityIndicator color={NAVY} />
+                </View>
+              ) : doctorsError ? (
+                <Text style={styles.errorText}>{doctorsError}</Text>
+              ) : visibleDoctors.length === 0 ? (
                 <Text style={styles.emptyText}>Không tìm thấy bác sĩ phù hợp</Text>
               ) : (
-                doctors.map((doc) => {
-                  const today = doc.availability === 'today';
+                visibleDoctors.map((doc) => {
+                  const isToday = doc.availability === 'today';
+                  const hasAvailability = doc.availability !== 'unavailable';
                   return (
-                    <View key={doc.id} style={styles.doctorCard}>
-                      <LinearGradient
-                        colors={['#7CC4F5', '#025C8E']}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 0 }}
-                        style={styles.cardTopLine}
-                      />
-                      <View style={styles.doctorBody}>
-                        <View style={styles.doctorTop}>
-                          <View style={styles.photoWrap}>
-                            <View style={styles.photo}>
-                              {doc.avatarUri ? (
-                                <Image source={{ uri: doc.avatarUri }} style={styles.photoImg} />
-                              ) : (
-                                <StethoscopeIcon size={34} color={COLORS.PRIMARY} />
-                              )}
-                            </View>
-                            <VerifiedDot />
+                    <TouchableOpacity
+                      key={doc.id}
+                      style={styles.doctorCard}
+                      activeOpacity={0.85}
+                      onPress={() => onPressViewDetail?.(doc)}
+                    >
+                      <View style={styles.avatarWrap}>
+                        {doc.avatarUri ? (
+                          <Image source={{ uri: doc.avatarUri }} style={styles.avatarImg} />
+                        ) : (
+                          <StethoscopeIcon size={24} color={NAVY} />
+                        )}
+                      </View>
+
+                      <View style={styles.doctorMiddle}>
+                        <Text style={styles.doctorName} numberOfLines={1}>
+                          {doc.name}
+                        </Text>
+                        <Text style={styles.doctorSub} numberOfLines={1}>
+                          {specialtyName(doc.specialtyId)} •{' '}
+                          {doc.experienceYears === null
+                            ? 'Kinh nghiệm chưa cập nhật'
+                            : `${doc.experienceYears} năm KN`}
+                        </Text>
+                        <View style={styles.metaRow}>
+                          <View style={styles.ratingRow}>
+                            <StarIcon size={13} color={STAR} fill={STAR} strokeWidth={1.5} />
+                            <Text style={styles.ratingText}>
+                              {doc.rating === null ? '—' : doc.rating.toFixed(1)}
+                            </Text>
                           </View>
-
-
-                          <View style={styles.doctorInfo}>
-                            <View style={styles.badgeRow}>
-                              <View style={[styles.availBadge, !today && styles.availBadgeTomorrow]}>
-                                <View
-                                  style={[styles.availDot, { backgroundColor: today ? GREEN : NAVY }]}
-                                />
-                                <Text
-                                  style={[styles.availText, { color: today ? '#0E7A55' : NAVY }]}
-                                >
-                                  {today ? 'CÓ LỊCH HÔM NAY' : 'CÓ LỊCH NGÀY MAI'}
-                                </Text>
-                              </View>
-                              <View style={styles.ratingRow}>
-                                <StarIcon size={13} color={STAR} fill={STAR} strokeWidth={1.5} />
-                                <Text style={styles.ratingValue}>{doc.rating.toFixed(1)}</Text>
-                                <Text style={styles.ratingCount}>({doc.reviews})</Text>
-                              </View>
-                            </View>
-
-
-                            <Text style={styles.doctorName}>{doc.name}</Text>
-
-
-                            <View style={styles.infoRow}>
-                              <Text style={styles.infoLabel}>Học vị:</Text>
-                              <Text style={styles.infoValue}>{doc.degree}</Text>
-                            </View>
-                            <View style={styles.infoRow}>
-                              <Text style={styles.infoLabel}>Kinh nghiệm:</Text>
-                              <Text style={[styles.infoValue, styles.infoAccent]}>
-                                Hơn {doc.experienceYears} năm
-                              </Text>
-                            </View>
-                            <View style={styles.infoRow}>
-                              <Text style={styles.infoLabel}>Chức vụ:</Text>
-                              <Text style={[styles.infoValue, styles.infoAccent]}>{doc.position}</Text>
-                            </View>
-                          </View>
-                        </View>
-
-
-                        <View style={styles.divider} />
-
-
-                        <View style={styles.actionRow}>
-                          <TouchableOpacity
-                            style={styles.detailButton}
-                            activeOpacity={0.8}
-                            onPress={() => onPressViewDetail?.(doc)}
+                          <View
+                            style={[
+                              styles.availPill,
+                              {
+                                backgroundColor: !hasAvailability
+                                  ? '#F3F6FA'
+                                  : isToday
+                                    ? GREEN_BG
+                                    : BLUE_BG,
+                              },
+                            ]}
                           >
-                            <Text style={styles.detailButtonText}>XEM CHI TIẾT</Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            style={styles.flex}
-                            activeOpacity={0.85}
-                            onPress={() => onPressBook?.(doc)}
-                          >
-                            <LinearGradient
-                              colors={BUTTON_GRADIENT}
-                              start={{ x: 0, y: 0 }}
-                              end={{ x: 1, y: 0.4 }}
-                              style={styles.bookButton}
+                            <Text
+                              style={[
+                                styles.availPillText,
+                                {
+                                  color: !hasAvailability
+                                    ? '#64748B'
+                                    : isToday
+                                      ? GREEN
+                                      : NAVY,
+                                },
+                              ]}
                             >
-                              <Text style={styles.bookButtonText}>ĐẶT LỊCH KHÁM</Text>
-                              <CalendarIcon size={17} color="#FFFFFF" />
-                            </LinearGradient>
-                          </TouchableOpacity>
+                              {isToday
+                                ? 'Hôm nay'
+                                : hasAvailability
+                                  ? 'Ngày mai'
+                                  : 'Chưa có lịch'}
+                            </Text>
+                          </View>
                         </View>
                       </View>
-                    </View>
+
+                      <TouchableOpacity
+                        style={styles.bookPill}
+                        activeOpacity={0.85}
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          onPressBook?.(doc);
+                        }}
+                      >
+                        <Text style={styles.bookPillText}>Đặt lịch</Text>
+                      </TouchableOpacity>
+                    </TouchableOpacity>
                   );
                 })
               )}
             </View>
           </>
+        ) : (
+          <>
+            <TouchableOpacity style={styles.aiBanner} activeOpacity={0.85} onPress={onPressAskAI}>
+              <View style={styles.aiIcon}>
+                <BotIcon size={22} color={NAVY} />
+              </View>
+              <View style={styles.flex}>
+                <Text style={styles.aiTitle}>Chưa rõ triệu chứng cần khám khoa nào?</Text>
+                <Text style={styles.aiLink}>Chat AI tư vấn ngay →</Text>
+              </View>
+            </TouchableOpacity>
+
+            {isLoadingSpecialties ? (
+              <View style={styles.stateContainer}>
+                <ActivityIndicator color={NAVY} />
+              </View>
+            ) : specialtiesError ? (
+              <Text style={styles.errorText}>{specialtiesError}</Text>
+            ) : visibleSpecialties.length === 0 ? (
+              <Text style={styles.emptyText}>Không tìm thấy chuyên khoa phù hợp</Text>
+            ) : (
+              <View style={styles.specialtyGrid}>
+                {visibleSpecialties.map((item, index) => {
+                  const visual = getSpecialtyVisual(item.name, index);
+                  return (
+                    <TouchableOpacity
+                      key={item.id}
+                      activeOpacity={0.85}
+                      style={styles.specialtyCard}
+                      onPress={() => {
+                        setSpecialtyId(item.id);
+                        setTab('doctor');
+                      }}
+                    >
+                      <View
+                        style={[
+                          styles.specialtyIconCircle,
+                          { backgroundColor: visual.bg },
+                        ]}
+                      >
+                        <SpecialtyIcon iconKey={visual.iconKey} color={visual.color} />
+                      </View>
+                      <Text style={styles.specialtyName} numberOfLines={2}>
+                        {item.name}
+                      </Text>
+                      <Text style={styles.specialtySub}>{item.sub}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+          </>
         )}
-
-
-        <TouchableOpacity style={styles.aiBanner} activeOpacity={0.85} onPress={onPressAskAI}>
-          <View style={styles.aiIcon}>
-            <BotIcon size={26} color="#15497A" />
-          </View>
-          <View style={styles.flex}>
-            <Text style={styles.aiTitle}>Chưa biết chọn bác sĩ hoặc chuyên khoa nào?</Text>
-            <Text style={styles.aiLink}>Chat AI tư vấn ngay →</Text>
-          </View>
-        </TouchableOpacity>
       </ScrollView>
     </ScreenContainer>
   );
 }
 
-
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  screen: { backgroundColor: COLORS.BACKGROUND },
-
+  screen: { backgroundColor: '#F6F9FF' },
 
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     backgroundColor: COLORS.SURFACE,
-    borderBottomWidth: 1,
-    borderBottomColor: '#EDF2F8',
   },
   headerSide: { width: 32 },
   headerSideRight: { alignItems: 'flex-end' },
@@ -588,64 +587,58 @@ const styles = StyleSheet.create({
     flex: 1,
     textAlign: 'center',
     fontFamily: FONTS.BOLD,
-    fontSize: 18,
-    lineHeight: 24,
-    color: '#164E78',
+    fontSize: 17,
+    color: '#0F2942',
   },
 
-
-  content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 28 },
-
-
-  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  topControls: {
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    backgroundColor: COLORS.SURFACE,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E8EFF7',
+    gap: 10,
+  },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   searchBox: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    height: 52,
+    gap: 8,
+    height: 44,
     paddingHorizontal: 14,
-    borderRadius: 16,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#D3E1F3',
-    backgroundColor: COLORS.SURFACE,
+    borderColor: '#DCE6F2',
+    backgroundColor: '#F8FBFF',
   },
   searchInput: {
     flex: 1,
     height: 44,
-    fontFamily: FONTS.SEMI_BOLD,
-    fontSize: 15,
+    fontFamily: FONTS.REGULAR,
+    fontSize: 14,
     color: '#0F2236',
   },
   filterButton: {
-    width: 52,
-    height: 52,
-    borderRadius: 16,
+    width: 44,
+    height: 44,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#D3E1F3',
-    backgroundColor: COLORS.SURFACE,
+    borderColor: '#DCE6F2',
+    backgroundColor: '#F8FBFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  filterDot: {
-    position: 'absolute',
-    top: 9,
-    right: 9,
-    width: 9,
-    height: 9,
-    borderRadius: 5,
+  filterButtonActive: {
+    borderColor: NAVY,
     backgroundColor: NAVY,
-    borderWidth: 1.5,
-    borderColor: COLORS.SURFACE,
   },
-
 
   segment: {
     flexDirection: 'row',
-    marginTop: 14,
-    padding: 4,
-    borderRadius: 16,
-    backgroundColor: '#E8EFF9',
+    padding: 3,
+    borderRadius: 12,
+    backgroundColor: '#EAF1F8',
   },
   segmentItem: {
     flex: 1,
@@ -653,203 +646,132 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    height: 40,
-    borderRadius: 12,
+    height: 36,
+    borderRadius: 9,
   },
   segmentItemActive: { backgroundColor: COLORS.SURFACE },
-  segmentText: { fontFamily: FONTS.SEMI_BOLD, fontSize: 14, color: '#4A5563' },
+  segmentText: { fontFamily: FONTS.SEMI_BOLD, fontSize: 13.5, color: '#64748B' },
   segmentTextActive: { fontFamily: FONTS.BOLD, color: NAVY },
 
+  content: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 28 },
+  stateContainer: { alignItems: 'center', paddingVertical: 24 },
+  errorText: {
+    textAlign: 'center',
+    paddingVertical: 16,
+    fontFamily: FONTS.SEMI_BOLD,
+    fontSize: 13,
+    color: '#B42318',
+  },
 
-  sectionHeader: {
+  chipScroll: { gap: 8, paddingBottom: 14 },
+  chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 18,
-  },
-  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  sectionBar: { width: 5, height: 18, borderRadius: 3, backgroundColor: NAVY },
-  sectionTitle: { fontFamily: FONTS.BOLD, fontSize: 17, color: '#0F2236' },
-  sectionLinkRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  sectionLink: { fontFamily: FONTS.SEMI_BOLD, fontSize: 13, color: NAVY },
-
-
-  specialtyScroll: { gap: 12, paddingTop: 12, paddingRight: 16 },
-  specialtyCard: {
-    width: 150,
-    height: 100,
-    justifyContent: 'space-between',
-    padding: 12,
-    borderRadius: 16,
-  },
-  specialtyCardIdle: {
+    gap: 6,
+    height: 34,
+    paddingHorizontal: 14,
+    borderRadius: 9999,
     borderWidth: 1,
-    borderColor: '#E0EAF5',
+    borderColor: '#DCE6F2',
     backgroundColor: COLORS.SURFACE,
   },
-  specialtyIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 11,
-    backgroundColor: '#E0EEFB',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  specialtyIconBoxActive: { backgroundColor: 'rgba(255,255,255,0.22)' },
-  specialtyName: { fontFamily: FONTS.BOLD, fontSize: 15, color: '#164E78' },
-  specialtyNameActive: { color: '#FFFFFF' },
-  specialtySub: { fontFamily: FONTS.REGULAR, fontSize: 12, color: '#5E6F82' },
-  specialtySubActive: { color: '#D6E8F9' },
-  specialtyList: { marginTop: 16, gap: 10 },
-  specialtyRow: {
+  chipActive: { borderColor: NAVY, backgroundColor: NAVY },
+  chipText: { fontFamily: FONTS.SEMI_BOLD, fontSize: 13, color: '#334155' },
+  chipTextActive: { color: '#FFFFFF' },
+  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: GREEN },
+
+  doctorList: { gap: 10 },
+  doctorCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     padding: 12,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#E0EAF5',
+    borderColor: '#E6EEF8',
     backgroundColor: COLORS.SURFACE,
   },
-
-
-  filterScroll: { gap: 10, paddingTop: 16, paddingRight: 16 },
-  filterChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    height: 36,
-    paddingHorizontal: 14,
-    borderRadius: 9999,
-    borderWidth: 1,
-    borderColor: '#C5E1FA',
-    backgroundColor: COLORS.SURFACE,
-  },
-  filterChipActive: { borderColor: NAVY, backgroundColor: NAVY },
-  filterChipText: { fontFamily: FONTS.SEMI_BOLD, fontSize: 13.5, color: NAVY },
-  filterChipTextActive: { color: '#FFFFFF' },
-  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: GREEN },
-
-
-  sortRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 16 },
-  sortText: { fontFamily: FONTS.SEMI_BOLD, fontSize: 13.5, color: NAVY },
-  sortValue: { fontFamily: FONTS.REGULAR, fontSize: 12.5, color: '#5E6F82' },
-
-
-  doctorList: { marginTop: 12, gap: 14 },
-  doctorCard: {
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: '#D9E6F4',
-    backgroundColor: COLORS.SURFACE,
-    overflow: 'hidden',
-  },
-  cardTopLine: { height: 4 },
-  doctorBody: { padding: 14, gap: 12 },
-  doctorTop: { flexDirection: 'row', gap: 12 },
-  photoWrap: { width: 86, height: 108 },
-  photo: {
-    width: 86,
-    height: 108,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#D3E1F3',
-    backgroundColor: '#E6F0FA',
+  avatarWrap: {
+    width: 54,
+    height: 54,
+    borderRadius: 14,
+    backgroundColor: '#EBF4FC',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  photoImg: { width: '100%', height: '100%' },
-  verifiedDot: {
-    position: 'absolute',
-    right: 4,
-    bottom: 4,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: GREEN,
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  doctorInfo: { flex: 1, gap: 3 },
-  badgeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  availBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: '#BDE8D5',
-    backgroundColor: '#E3F6EE',
-  },
-  availBadgeTomorrow: { borderColor: '#C5E1FA', backgroundColor: '#E6F0FA' },
-  availDot: { width: 6, height: 6, borderRadius: 3 },
-  availText: { fontFamily: FONTS.BOLD, fontSize: 10.5, letterSpacing: 0.3 },
+  avatarImg: { width: '100%', height: '100%' },
+  doctorMiddle: { flex: 1, gap: 3 },
+  doctorName: { fontFamily: FONTS.BOLD, fontSize: 15, color: '#0F2942' },
+  doctorSub: { fontFamily: FONTS.REGULAR, fontSize: 12.5, color: '#64748B' },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
   ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  ratingValue: { fontFamily: FONTS.BOLD, fontSize: 13, color: '#B45309' },
-  ratingCount: { fontFamily: FONTS.REGULAR, fontSize: 11.5, color: '#6B7A8C' },
-  doctorName: { fontFamily: FONTS.BOLD, fontSize: 17, lineHeight: 24, color: NAVY },
-  infoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  infoLabel: { fontFamily: FONTS.REGULAR, fontSize: 13, color: '#4A5563' },
-  infoValue: { flexShrink: 1, fontFamily: FONTS.SEMI_BOLD, fontSize: 13, color: '#17202C', textAlign: 'right' },
-  infoAccent: { fontFamily: FONTS.BOLD, color: NAVY },
-  divider: { height: 1, backgroundColor: '#E6EEF8' },
-  actionRow: { flexDirection: 'row', gap: 12 },
-  detailButton: {
-    flex: 1,
-    height: 46,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: NAVY,
-    backgroundColor: COLORS.SURFACE,
+  ratingText: { fontFamily: FONTS.BOLD, fontSize: 12.5, color: '#1E293B' },
+  availPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
+  availPillText: { fontFamily: FONTS.SEMI_BOLD, fontSize: 11 },
+  bookPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 9999,
+    backgroundColor: NAVY,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  detailButtonText: { fontFamily: FONTS.BOLD, fontSize: 13.5, letterSpacing: 0.3, color: NAVY },
-  bookButton: {
-    height: 46,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    borderRadius: 12,
-  },
-  bookButtonText: { fontFamily: FONTS.BOLD, fontSize: 13.5, letterSpacing: 0.3, color: '#FFFFFF' },
-
-
-  emptyText: {
-    textAlign: 'center',
-    paddingVertical: 28,
-    fontFamily: FONTS.SEMI_BOLD,
-    fontSize: 14,
-    color: '#6B7A8C',
-  },
-
+  bookPillText: { fontFamily: FONTS.BOLD, fontSize: 12.5, color: '#FFFFFF' },
 
   aiBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    marginTop: 18,
+    gap: 12,
+    marginBottom: 14,
     padding: 14,
-    borderRadius: 18,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#C5E1FA',
-    backgroundColor: '#E6F2FC',
+    borderColor: '#CCE2F8',
+    backgroundColor: '#EBF5FF',
   },
   aiIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: '#D3E6F8',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: COLORS.SURFACE,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  aiTitle: { fontFamily: FONTS.BOLD, fontSize: 14.5, lineHeight: 21, color: '#164E78' },
-  aiLink: { marginTop: 2, fontFamily: FONTS.SEMI_BOLD, fontSize: 13.5, color: NAVY },
-});
+  aiTitle: { fontFamily: FONTS.BOLD, fontSize: 13.5, lineHeight: 19, color: '#0F2942' },
+  aiLink: { marginTop: 2, fontFamily: FONTS.SEMI_BOLD, fontSize: 13, color: NAVY },
 
+  specialtyGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  specialtyCard: {
+    width: '48%',
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E6EEF8',
+    backgroundColor: COLORS.SURFACE,
+    gap: 6,
+  },
+  specialtyIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  specialtyName: { fontFamily: FONTS.BOLD, fontSize: 14.5, color: '#0F2942' },
+  specialtySub: { fontFamily: FONTS.REGULAR, fontSize: 12, color: '#64748B' },
+
+  emptyText: {
+    textAlign: 'center',
+    paddingVertical: 32,
+    fontFamily: FONTS.SEMI_BOLD,
+    fontSize: 14,
+    color: '#64748B',
+  },
+});

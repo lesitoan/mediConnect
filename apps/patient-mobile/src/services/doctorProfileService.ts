@@ -1,3 +1,5 @@
+import { ApiClientError, apiRequest } from './apiClient';
+
 export type StrengthIconKey =
   | 'CORONARY'
   | 'HYPERTENSION'
@@ -17,10 +19,10 @@ export type DoctorProfile = {
   academicTitle: string;
   position: string;
   hospitalName: string;
-  rating: number;
-  reviewCount: number;
-  experienceYears: number;
-  treatedCases: number;
+  rating: number | null;
+  reviewCount: number | null;
+  experienceYears: number | null;
+  treatedCases: number | null;
   introduction: string;
   strengths: DoctorStrength[];
   clinicName: string;
@@ -28,29 +30,57 @@ export type DoctorProfile = {
   photoUrl?: string;
 };
 
-const MOCK_DOCTOR: DoctorProfile = {
-  id: 'doctor-le-quang-huy',
-  fullName: 'TS.BS Lê Quang Huy',
-  academicTitle: 'Tiến sĩ, Bác sĩ',
-  position: 'Trưởng khoa Tim Mạch Can Thiệp',
-  hospitalName: 'BVĐK Quốc tế MediConnect (Cơ sở Q1)',
-  rating: 4.9,
-  reviewCount: 340,
-  experienceYears: 20,
-  treatedCases: 15000,
-  introduction:
-    'Hơn 20 năm công tác và nghiên cứu chuyên sâu về Tim mạch can thiệp, bệnh mạch vành phức tạp, suy tim và các thủ thuật mở mạch ngoại biên. TS.BS Lê Quang Huy từng tu nghiệp tại các trung tâm tim mạch hàng đầu trong và ngoài nước, luôn tận tâm đồng đội giải pháp điều trị can thiệp an toàn, hiệu quả tối ưu cho bệnh nhân.',
-  strengths: [
-    { id: 'coronary', label: 'Bệnh mạch vành', iconKey: 'CORONARY' },
-    { id: 'hypertension', label: 'Tăng huyết áp', iconKey: 'HYPERTENSION' },
-    { id: 'heart-failure', label: 'Suy tim', iconKey: 'HEART_FAILURE' },
-    { id: 'doppler', label: 'Siêu âm tim Doppler', iconKey: 'DOPPLER' },
-    { id: 'intervention', label: 'Can thiệp mạch', iconKey: 'INTERVENTION' },
-  ],
-  clinicName: 'Phòng khám Tim Mạch Can Thiệp 302 - Tầng 3',
-  clinicAddress: 'Bệnh viện ĐKQT MediConnect, 45 Lê Duẩn, P. Bến Nghé, Quận 1, TP.HCM',
+type PublicDoctorProfile = {
+  id?: string;
+  academicTitle?: string | null;
+  qualification?: string | null;
+  bio?: string | null;
+  avatarUrl?: string | null;
+  specialty?: {
+    name?: string | null;
+    roomCode?: string | null;
+  } | null;
+  user?: {
+    fullName?: string | null;
+  } | null;
 };
 
-export async function getDoctorProfile(doctorId: string): Promise<DoctorProfile | null> {
-  return { ...MOCK_DOCTOR, id: doctorId };
+function mapDoctorProfile(doctorId: string, value: PublicDoctorProfile): DoctorProfile {
+  const roomCode = value.specialty?.roomCode?.trim();
+  const academicTitle =
+    value.academicTitle?.trim() || value.qualification?.trim() || 'Bác sĩ';
+  const name = value.user?.fullName?.trim() || 'Bác sĩ';
+  return {
+    id: value.id ?? doctorId,
+    fullName: `${academicTitle} ${name}`,
+    academicTitle,
+    position: value.specialty?.name?.trim() || 'Chưa cập nhật chuyên khoa',
+    hospitalName: '',
+    rating: null,
+    reviewCount: null,
+    experienceYears: null,
+    treatedCases: null,
+    introduction: value.bio?.trim() || 'Chưa cập nhật thông tin chuyên môn.',
+    strengths: [],
+    clinicName: roomCode ? `Phòng ${roomCode}` : 'Chưa cập nhật',
+    clinicAddress: 'Chưa cập nhật địa chỉ',
+    photoUrl: value.avatarUrl || undefined,
+  };
+}
+
+export async function getDoctorProfile(
+  doctorId: string,
+  signal?: AbortSignal,
+): Promise<DoctorProfile | null> {
+  try {
+    const doctor = await apiRequest<PublicDoctorProfile>(
+      `/providers/${encodeURIComponent(doctorId)}`,
+      { signal },
+      { authRequired: false },
+    );
+    return mapDoctorProfile(doctorId, doctor);
+  } catch (error) {
+    if (error instanceof ApiClientError && error.status === 404) return null;
+    throw error;
+  }
 }

@@ -506,6 +506,39 @@ export class DiagnosticResultsService {
     };
   }
 
+  async readPatientFile(
+    consultationId: string,
+    orderRef: string,
+    fileId: string,
+    user: CurrentUserDto,
+  ) {
+    const consultation = await this.prisma.consultation.findFirst({
+      where: {
+        id: consultationId,
+        lockedAt: { not: null },
+        careSession: {
+          status: CareSessionStatus.COMPLETED,
+          appointment: { patient: { userId: user.id } },
+        },
+      },
+      select: { labOrderNotes: true },
+    });
+    if (!consultation)
+      throw new NotFoundException('Không tìm thấy kết quả CLS.');
+
+    const data = readLabData(consultation.labOrderNotes);
+    if (findOrderIndex(readOrders(data), orderRef) < 0)
+      throw new NotFoundException('Không tìm thấy chỉ định CLS.');
+    const file = readFiles(data).find(
+      (entry) => entry.id === fileId && entry.orderRef === orderRef,
+    );
+    if (!file) throw new NotFoundException('Không tìm thấy tệp kết quả.');
+    return {
+      ...file,
+      buffer: await this.files.read(file.id, file.mimeType),
+    };
+  }
+
   async complete(
     careSessionId: string,
     dto: RecordLabResultDto,

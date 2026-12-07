@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -16,6 +17,7 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import ScreenContainer from '../../components/ScreenContainer';
 import { ArrowLeftIcon, type IconProps } from '../../components/icons';
 import { COLORS, FONTS } from '../../constants/theme';
+import { getApiErrorMessage } from '../../services/apiClient';
 
 function Text(props: TextProps) {
   return <RNText allowFontScaling={false} {...props} />;
@@ -179,7 +181,7 @@ type ChangePasswordPayload = {
 type ChangePasswordScreenProps = {
   onPressBack?: () => void;
   onPressForgotPassword?: () => void;
-  onSubmit?: (payload: ChangePasswordPayload) => void;
+  onSubmit?: (payload: ChangePasswordPayload) => Promise<void> | void;
 };
 
 type FieldErrors = {
@@ -195,6 +197,7 @@ const getRules = (password: string, confirm: string) => [
   { key: 'lower', label: 'Chứa ít nhất 1 chữ thường', isMet: /[a-z]/.test(password) },
   { key: 'upper', label: 'Chứa ít nhất 1 chữ hoa', isMet: /[A-Z]/.test(password) },
   { key: 'digit', label: 'Chứa ít nhất 1 chữ số', isMet: /\d/.test(password) },
+  { key: 'special', label: 'Chứa ít nhất 1 ký tự đặc biệt', isMet: /[^a-zA-Z0-9]/.test(password) },
   {
     key: 'match',
     label: 'Xác nhận mật khẩu trùng khớp',
@@ -212,6 +215,9 @@ export default function ChangePasswordScreen({
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [errors, setErrors] = useState<FieldErrors>(NO_ERRORS);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [requestError, setRequestError] = useState('');
+  const [requestSuccess, setRequestSuccess] = useState('');
 
   const rules = getRules(newPassword, confirmPassword);
 
@@ -237,24 +243,39 @@ export default function ChangePasswordScreen({
       if (errors[field]) setErrors({ ...errors, [field]: '' });
     };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    if (isSubmitting) return;
     const nextErrors: FieldErrors = { ...NO_ERRORS };
     if (!currentPassword) nextErrors.current = 'Vui lòng nhập mật khẩu hiện tại';
-    if (!rules.slice(0, 4).every((rule) => rule.isMet)) {
+    if (!rules.slice(0, 5).every((rule) => rule.isMet)) {
       nextErrors.next = 'Mật khẩu mới chưa đáp ứng yêu cầu';
     } else if (newPassword === currentPassword) {
       nextErrors.next = 'Mật khẩu mới phải khác mật khẩu hiện tại';
     }
-    if (!rules[4].isMet) nextErrors.confirm = 'Mật khẩu xác nhận không khớp';
+    if (!rules[5].isMet) nextErrors.confirm = 'Mật khẩu xác nhận không khớp';
 
     setErrors(nextErrors);
     if (nextErrors.current || nextErrors.next || nextErrors.confirm) return;
 
-    if (onSubmit) {
-      onSubmit({ currentPassword, newPassword });
+    if (!onSubmit) {
+      setRequestError('Không thể kết nối chức năng đổi mật khẩu.');
       return;
     }
-    Alert.alert('Đổi mật khẩu', 'Thông tin hợp lệ');
+
+    setIsSubmitting(true);
+    setRequestError('');
+    setRequestSuccess('');
+    try {
+      await onSubmit({ currentPassword, newPassword });
+      setRequestSuccess('Mật khẩu đã được cập nhật. Vui lòng đăng nhập lại.');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (error: unknown) {
+      setRequestError(getApiErrorMessage(error, 'Không thể đổi mật khẩu lúc này.'));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -315,6 +336,9 @@ export default function ChangePasswordScreen({
             />
           </View>
 
+          {!!requestError && <Text style={styles.errorText}>{requestError}</Text>}
+          {!!requestSuccess && <Text style={styles.successText}>{requestSuccess}</Text>}
+
           <View style={styles.requirementCard}>
             <Text style={styles.requirementTitle}>Yêu cầu mật khẩu</Text>
             {rules.map((rule) => (
@@ -335,8 +359,17 @@ export default function ChangePasswordScreen({
         </ScrollView>
 
         <View style={styles.footer}>
-          <TouchableOpacity style={styles.submitButton} activeOpacity={0.85} onPress={handleSubmit}>
-            <Text style={styles.submitText}>Cập nhật mật khẩu</Text>
+          <TouchableOpacity
+            style={[styles.submitButton, isSubmitting && styles.submitDisabled]}
+            activeOpacity={0.85}
+            onPress={() => void handleSubmit()}
+            disabled={isSubmitting}
+          >
+            {isSubmitting ? (
+              <ActivityIndicator color={COLORS.SURFACE} />
+            ) : (
+              <Text style={styles.submitText}>Cập nhật mật khẩu</Text>
+            )}
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
@@ -465,4 +498,6 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   submitText: { fontFamily: FONTS.BOLD, fontSize: 15, color: COLORS.SURFACE },
+  submitDisabled: { opacity: 0.6 },
+  successText: { marginTop: 12, fontFamily: FONTS.SEMI_BOLD, fontSize: 12, color: '#2EAD6B' },
 });

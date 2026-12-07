@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -21,33 +21,29 @@ import {
   CheckCircleIcon,
   CheckIcon,
   ClockIcon,
-  CreditCardIcon,
-  InfoIcon,
-  ShieldCheckIcon,
   StarIcon,
   SunIcon,
   SunsetIcon,
   type BookingIconProps,
 } from '../../components/bookingIcons';
 import { COLORS, FONTS } from '../../constants/theme';
-import type { Profile } from '../../services/profileService';
+import { getApiErrorMessage } from '../../services/apiClient';
 import {
   getTimeSlots,
-  SLOT_DURATION_MINUTES,
+  getUpcomingScheduleDays,
   type Doctor,
   type ScheduleDay,
   type ShiftId,
   type ShiftSchedule,
   type TimeSlot,
 } from '../../services/scheduleService';
-import type { Specialty, SpecialtyService } from '../../services/specialtyService';
 
 function Text(props: TextProps) {
   return <RNText allowFontScaling={false} {...props} />;
 }
 
-const BOOKING_STEPS = ['Hồ sơ', 'Khoa khám', 'Bác sĩ & Giờ', 'Xác nhận'];
-const CURRENT_STEP_INDEX = 2;
+const BOOKING_STEPS = ['Chọn khoa & bác sĩ', 'Chọn ngày & giờ', 'Xác nhận'];
+const CURRENT_STEP_INDEX = 1;
 const SCREEN_PADDING = 16;
 const CARD_PADDING = 16;
 const SLOT_GAP = 10;
@@ -63,6 +59,8 @@ const SLOT_AVAILABLE_BORDER = '#B9D6F0';
 const SLOT_BOOKED_BACKGROUND = '#F1F4F8';
 const SLOT_BOOKED_BORDER = '#E3E8EF';
 const SLOT_SELECTED_BACKGROUND = '#2F6FA3';
+const AVAILABILITY_RETRY_DELAYS = [600, 1200] as const;
+const AVAILABILITY_TIMEOUT_MS = 15_000;
 
 const SHIFT_ICONS: Record<ShiftId, ComponentType<BookingIconProps>> = {
   MORNING: SunIcon,
@@ -70,7 +68,78 @@ const SHIFT_ICONS: Record<ShiftId, ComponentType<BookingIconProps>> = {
 };
 
 const pad = (value: number) => String(value).padStart(2, '0');
-const formatNumber = (value: number) => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+
+class AvailabilityTimeoutError extends Error {
+  constructor() {
+    super('Availability request timed out.');
+    this.name = 'AvailabilityTimeoutError';
+  }
+}
+
+function isServerError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('status' in error)) {
+    return false;
+  }
+  return typeof error.status === 'number' && error.status >= 500;
+}
+
+function waitForRetry(delay: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+
+    const finish = () => {
+      clearTimeout(timeoutId);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timeoutId = setTimeout(finish, delay);
+    signal.addEventListener('abort', finish, { once: true });
+  });
+}
+
+async function getTimeSlotsWithRetry(
+  doctorId: string,
+  dateKey: string,
+  signal: AbortSignal,
+): Promise<ShiftSchedule[] | null> {
+  for (let attempt = 0; attempt <= AVAILABILITY_RETRY_DELAYS.length; attempt += 1) {
+    if (signal.aborted) return null;
+    const requestController = new AbortController();
+    const abortRequest = () => requestController.abort();
+    let isTimedOut = false;
+    let retryDelay: number | null = null;
+    signal.addEventListener('abort', abortRequest, { once: true });
+    const timeoutId = setTimeout(() => {
+      isTimedOut = true;
+      requestController.abort();
+    }, AVAILABILITY_TIMEOUT_MS);
+
+    try {
+      return await getTimeSlots(doctorId, dateKey, requestController.signal);
+    } catch (error: unknown) {
+      if (signal.aborted) return null;
+      if (!isTimedOut && !isServerError(error)) throw error;
+      if (attempt === AVAILABILITY_RETRY_DELAYS.length) {
+        if (isTimedOut) throw new AvailabilityTimeoutError();
+        throw error;
+      }
+      retryDelay = AVAILABILITY_RETRY_DELAYS[attempt] ?? 0;
+    } finally {
+      clearTimeout(timeoutId);
+      signal.removeEventListener('abort', abortRequest);
+    }
+
+    if (retryDelay !== null) {
+      await waitForRetry(retryDelay, signal);
+      if (signal.aborted) return null;
+    }
+  }
+
+  return null;
+}
 
 export type TimeSlotSelection = {
   day: ScheduleDay;
@@ -79,54 +148,174 @@ export type TimeSlotSelection = {
 };
 
 type SelectTimeSlotScreenProps = {
-  profile: Profile;
-  specialty: Specialty;
-  service: SpecialtyService;
   doctor: Doctor;
-  day: ScheduleDay;
+  preferredDateKey?: string;
+  preferredSlotId?: string;
   onPressBack?: () => void;
   onPressHome?: () => void;
-  onPressChangeDay?: () => void;
   onContinue?: (selection: TimeSlotSelection) => void;
 };
 
 export default function SelectTimeSlotScreen({
-  service,
   doctor,
-  day,
+  preferredSlotId,
   onPressBack,
   onPressHome,
-  onPressChangeDay,
   onContinue,
 }: SelectTimeSlotScreenProps) {
   const insets = useSafeAreaInsets();
+  const [initialDays] = useState<ScheduleDay[]>(getUpcomingScheduleDays);
+  const [days, setDays] = useState<ScheduleDay[]>(initialDays);
+  const [daysDoctorId, setDaysDoctorId] = useState(doctor.id);
+  const [selectedDateKey, setSelectedDateKey] = useState<string | null>(
+    initialDays[0]?.dateKey ?? null,
+  );
   const [shifts, setShifts] = useState<ShiftSchedule[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
+  const slotCacheRef = useRef(new Map<string, ShiftSchedule[]>());
+  const availabilityQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    const nextDays = getUpcomingScheduleDays();
+    setDaysDoctorId(doctor.id);
+    setDays(nextDays);
+    setSelectedDateKey(nextDays[0]?.dateKey ?? null);
+    setShifts([]);
+    setSelectedSlotId(null);
+    setErrorMessage(null);
+    setIsLoading(true);
+  }, [doctor.id]);
+
+  const day = daysDoctorId === doctor.id
+    ? days.find((item) => item.dateKey === selectedDateKey)
+    : undefined;
+
+  const updateDayAvailability = useCallback((dateKey: string, hasSlots: boolean) => {
+    setDays((currentDays) =>
+      currentDays.map((item) =>
+        item.dateKey === dateKey
+          ? {
+              ...item,
+              availableDoctorCount: hasSlots ? 1 : 0,
+              isFullyBooked: !hasSlots,
+              isAvailabilityChecked: true,
+            }
+          : item,
+      ),
+    );
+  }, []);
 
   useEffect(() => {
     let isActive = true;
+    const controller = new AbortController();
+    if (!day) {
+      setShifts([]);
+      setSelectedSlotId(null);
+      setIsLoading(false);
+      setErrorMessage(null);
+      return () => {
+        isActive = false;
+        controller.abort();
+      };
+    }
+
+    const cacheKey = `${doctor.id}|${day.dateKey}`;
+    const cachedShifts = slotCacheRef.current.get(cacheKey);
+    if (cachedShifts) {
+      setShifts(cachedShifts);
+      setSelectedSlotId((currentId) => {
+        const availableSlots = cachedShifts.flatMap((shift) => shift.slots);
+        const preferredSlot = preferredSlotId
+          ? availableSlots.find((slot) => slot.id === preferredSlotId)
+          : undefined;
+        return availableSlots.some((slot) => slot.id === currentId)
+          ? currentId
+          : preferredSlot?.id ?? null;
+      });
+      setIsLoading(false);
+      setErrorMessage(null);
+      updateDayAvailability(
+        day.dateKey,
+        cachedShifts.some((shift) => shift.slots.some((slot) => slot.isAvailable)),
+      );
+      return () => {
+        isActive = false;
+        controller.abort();
+      };
+    }
+
     setIsLoading(true);
-    getTimeSlots(doctor.id, day.dateKey)
-      .then((data) => {
-        if (isActive) setShifts(data);
+    setErrorMessage(null);
+    setShifts([]);
+    setSelectedSlotId(null);
+    const queuedRequest = availabilityQueueRef.current.then(async () => {
+      if (!isActive || controller.signal.aborted) return;
+      const data = await getTimeSlotsWithRetry(
+        doctor.id,
+        day.dateKey,
+        controller.signal,
+      );
+      if (!isActive || !data) return;
+      slotCacheRef.current.set(cacheKey, data);
+      setShifts(data);
+      const availableSlots = data.flatMap((shift) => shift.slots);
+      updateDayAvailability(
+        day.dateKey,
+        availableSlots.some((slot) => slot.isAvailable),
+      );
+      setSelectedSlotId((currentId) => {
+        const preferredSlot = preferredSlotId
+          ? availableSlots.find((slot) => slot.id === preferredSlotId)
+          : undefined;
+        return availableSlots.some((slot) => slot.id === currentId)
+          ? currentId
+          : preferredSlot?.id ?? null;
+      });
+    });
+    availabilityQueueRef.current = queuedRequest.then(
+      () => undefined,
+      () => undefined,
+    );
+    void queuedRequest
+      .catch((error: unknown) => {
+        if (!isActive) return;
+        setShifts([]);
+        setSelectedSlotId(null);
+        setErrorMessage(
+          error instanceof AvailabilityTimeoutError || isServerError(error)
+            ? 'Không thể tải khung giờ'
+            : getApiErrorMessage(error, 'Không thể tải khung giờ'),
+        );
       })
       .finally(() => {
         if (isActive) setIsLoading(false);
       });
     return () => {
       isActive = false;
+      controller.abort();
     };
-  }, [doctor.id, day.dateKey]);
+  }, [
+    doctor.id,
+    day?.dateKey,
+    daysDoctorId,
+    preferredSlotId,
+    retryKey,
+    updateDayAvailability,
+  ]);
 
   const selectedSlot = shifts
     .flatMap((shift) => shift.slots)
     .find((slot) => slot.id === selectedSlotId);
-  const canContinue = !!selectedSlot;
-  const dayText = `${day.weekdayLabel}, ngày ${pad(day.day)}/${pad(day.month)}/${day.year}`;
+  const canContinue = !!selectedSlot && !!day && !isLoading;
+  const dayText = day
+    ? `${day.weekdayLabel}, ngày ${pad(day.day)}/${pad(day.month)}/${day.year}`
+    : '';
 
   const handleContinue = () => {
-    if (selectedSlot) onContinue?.({ day, doctor, slot: selectedSlot });
+    if (selectedSlot && day && !isLoading) onContinue?.({ day, doctor, slot: selectedSlot });
   };
 
   const renderSlot = (slot: TimeSlot) => {
@@ -140,8 +329,10 @@ export default function SelectTimeSlotScreen({
           isSelected && styles.slotSelected,
         ]}
         activeOpacity={0.85}
-        disabled={!slot.isAvailable}
-        onPress={() => setSelectedSlotId(slot.id)}
+        disabled={isLoading || !slot.isAvailable}
+        onPress={() => {
+          if (!isLoading) setSelectedSlotId(slot.id);
+        }}
       >
         {isSelected && <View style={styles.slotDot} />}
         <View style={styles.slotTimeRow}>
@@ -196,10 +387,63 @@ export default function SelectTimeSlotScreen({
 
   return (
     <ScreenContainer style={styles.screen}>
-      <ScreenHeader title="Chọn giờ khám" onPressBack={onPressBack} onPressHome={onPressHome} />
+      <ScreenHeader title="Chọn ngày & giờ" onPressBack={onPressBack} onPressHome={onPressHome} />
       <BookingStepper steps={BOOKING_STEPS} currentIndex={CURRENT_STEP_INDEX} hasCard />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={styles.datePickerCard}>
+          <View style={styles.sectionTitleRow}>
+            <CalendarIcon size={20} color={COLORS.PRIMARY} />
+            <Text style={styles.datePickerTitle}>Chọn ngày khám</Text>
+          </View>
+          {days.length === 0 ? (
+            <Text style={styles.emptyText}>Chưa có ngày khám khả dụng.</Text>
+          ) : (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.dateList}
+            >
+              {days.map((item) => {
+                const isSelected = item.dateKey === selectedDateKey;
+                return (
+                  <TouchableOpacity
+                    key={item.dateKey}
+                    style={[
+                      styles.dateOption,
+                      isSelected && styles.dateOptionSelected,
+                      item.isFullyBooked && styles.dateOptionDisabled,
+                    ]}
+                    activeOpacity={0.8}
+                    disabled={item.isFullyBooked}
+                    onPress={() => {
+                      setSelectedDateKey(item.dateKey);
+                      setShifts([]);
+                      setSelectedSlotId(null);
+                      setIsLoading(true);
+                      setErrorMessage(null);
+                    }}
+                  >
+                    <Text style={[styles.dateWeekday, isSelected && styles.dateTextSelected]}>
+                      {item.weekdayLabel}
+                    </Text>
+                    <Text style={[styles.dateNumber, isSelected && styles.dateTextSelected]}>
+                      {pad(item.day)}/{pad(item.month)}
+                    </Text>
+                    <Text style={[styles.dateAvailability, isSelected && styles.dateTextSelected]}>
+                      {item.isFullyBooked
+                        ? 'Hết lịch'
+                        : item.isAvailabilityChecked
+                          ? 'Còn lịch'
+                          : 'Chưa kiểm tra'}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          )}
+        </View>
+
         <View style={styles.doctorCard}>
           <LinearGradient
             colors={DOCTOR_STRIP_GRADIENT}
@@ -221,29 +465,32 @@ export default function SelectTimeSlotScreen({
               </View>
             </View>
             <View style={styles.flex}>
-              <View style={styles.ratingRow}>
-                <StarIcon size={13} color={RATING_COLOR} />
-                <Text style={styles.ratingText}>{doctor.rating.toFixed(1)}</Text>
-              </View>
+              {doctor.rating !== undefined ? (
+                <View style={styles.ratingRow}>
+                  <StarIcon size={13} color={RATING_COLOR} />
+                  <Text style={styles.ratingText}>{doctor.rating.toFixed(1)}</Text>
+                </View>
+              ) : null}
               <Text style={styles.doctorName}>{doctor.fullName.toUpperCase()}</Text>
-              <Text style={styles.doctorPosition}>{doctor.position}</Text>
+              {doctor.position ? (
+                <Text style={styles.doctorPosition}>{doctor.position}</Text>
+              ) : null}
             </View>
           </View>
 
           <View style={styles.doctorDivider} />
 
-          <View style={styles.dayBox}>
-            <View style={styles.dayIcon}>
-              <CalendarIcon size={18} color={COLORS.PRIMARY_LIGHT} />
+          {day ? (
+            <View style={styles.dayBox}>
+              <View style={styles.dayIcon}>
+                <CalendarIcon size={18} color={COLORS.PRIMARY_LIGHT} />
+              </View>
+              <View style={styles.flex}>
+                <Text style={styles.dayLabel}>Ngày khám</Text>
+                <Text style={styles.dayValue}>{dayText}</Text>
+              </View>
             </View>
-            <View style={styles.flex}>
-              <Text style={styles.dayLabel}>Ngày khám đã chọn</Text>
-              <Text style={styles.dayValue}>{dayText}</Text>
-            </View>
-            <TouchableOpacity style={styles.changeDayButton} activeOpacity={0.8} onPress={onPressChangeDay}>
-              <Text style={styles.changeDayText}>Đổi ngày</Text>
-            </TouchableOpacity>
-          </View>
+          ) : null}
         </View>
 
         <View style={styles.sectionHeader}>
@@ -251,86 +498,46 @@ export default function SelectTimeSlotScreen({
             <ClockIcon size={22} color={COLORS.PRIMARY} />
             <Text style={styles.sectionTitle}>Chọn khung giờ khám</Text>
           </View>
-          <Text style={styles.sectionNote}>{SLOT_DURATION_MINUTES} phút / lượt</Text>
         </View>
 
-        <View style={styles.legend}>
-          <View style={styles.legendItem}>
-            <View style={[styles.legendSwatch, styles.legendSelected]} />
-            <Text style={styles.legendText}>Đang chọn</Text>
-          </View>
-          <View style={styles.legendItem}>
-            <View style={[styles.legendSwatch, styles.legendAvailable]} />
-            <Text style={styles.legendText}>Còn trống</Text>
-          </View>
-          <View style={styles.legendItem}>
-            <View style={styles.legendDiamond} />
-            <Text style={styles.legendText}>Đã kín</Text>
-          </View>
-        </View>
-
-        {isLoading ? (
+        {!day ? (
+          <Text style={styles.emptyText}>Không có ngày khám còn chỗ cho bác sĩ này.</Text>
+        ) : isLoading ? (
           <View style={styles.loadingBox}>
             <ActivityIndicator color={COLORS.PRIMARY_LIGHT} />
           </View>
+        ) : errorMessage ? (
+          <View style={styles.emptySlots}>
+            <Text style={styles.emptyText}>{errorMessage}</Text>
+            <TouchableOpacity onPress={() => setRetryKey((value) => value + 1)}>
+              <Text style={styles.retryText}>Thử lại</Text>
+            </TouchableOpacity>
+          </View>
+        ) : shifts.every((shift) => shift.slots.length === 0) ? (
+          <Text style={styles.emptyText}>Ngày này không còn khung giờ trống.</Text>
         ) : (
-          shifts.map(renderShift)
+          shifts.filter((shift) => shift.slots.length > 0).map(renderShift)
         )}
-
-        <View style={styles.noteCard}>
-          <View style={styles.noteIcon}>
-            <InfoIcon size={18} color={COLORS.PRIMARY_LIGHT} />
-          </View>
-          <View style={styles.flex}>
-            <Text style={styles.noteTitle}>Lưu ý trước giờ khám</Text>
-            <Text style={styles.noteText}>
-              Bệnh nhân vui lòng có mặt trước giờ khám{' '}
-              <Text style={styles.noteStrong}>15 phút</Text> để hoàn tất thủ tục đo sinh hiệu.{' '}
-              <Text style={styles.noteStrong}>Miễn phí hủy hoặc đổi lịch trước 02 giờ.</Text>
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.trustRow}>
-          <View style={styles.trustItem}>
-            <ShieldCheckIcon size={14} color={VERIFIED_GREEN} />
-            <Text style={styles.trustText}>Bảo mật Y tế HIPAA</Text>
-          </View>
-          <View style={styles.trustDot} />
-          <View style={styles.trustItem}>
-            <CreditCardIcon size={14} color={COLORS.PRIMARY_LIGHT} />
-            <Text style={styles.trustText}>Thanh toán sau tại quầy</Text>
-          </View>
-        </View>
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
-        <View style={styles.summaryRow}>
-          <View style={styles.summaryInfo}>
-            <View style={styles.summaryLabelRow}>
-              <View style={styles.summaryDot} />
-              <Text style={styles.summaryLabel}>Khung giờ chọn:</Text>
-            </View>
-            {selectedSlot ? (
-              <>
-                <Text style={styles.summaryText} numberOfLines={1}>
-                  {doctor.fullName}
-                </Text>
-                <Text style={styles.summaryText}>
-                  {`${selectedSlot.startTime}, ${pad(day.day)}/${pad(day.month)}`}
-                </Text>
-              </>
-            ) : (
-              <Text style={styles.summaryEmpty}>Chưa chọn khung giờ</Text>
-            )}
+        <View style={styles.summaryInfo}>
+          <View style={styles.summaryLabelRow}>
+            <View style={styles.summaryDot} />
+            <Text style={styles.summaryLabel}>Khung giờ chọn:</Text>
           </View>
-          <View style={styles.priceBox}>
-            <Text style={styles.priceLabel}>Giá khám tạm tính</Text>
-            <View style={styles.priceRow}>
-              <Text style={styles.priceValue}>{formatNumber(service.minFee)}</Text>
-              <Text style={styles.priceUnit}>đ</Text>
-            </View>
-          </View>
+          {selectedSlot && day ? (
+            <>
+              <Text style={styles.summaryText} numberOfLines={1}>
+                {doctor.fullName}
+              </Text>
+              <Text style={styles.summaryText}>
+                {`${selectedSlot.startTime}, ${pad(day.day)}/${pad(day.month)}`}
+              </Text>
+            </>
+          ) : (
+            <Text style={styles.summaryEmpty}>Chưa chọn khung giờ</Text>
+          )}
         </View>
 
         <TouchableOpacity
@@ -346,12 +553,12 @@ export default function SelectTimeSlotScreen({
               end={{ x: 1, y: 0 }}
               style={styles.continueButton}
             >
-              <Text style={styles.continueText}>TIẾP TỤC XÁC NHẬN ĐẶT KHÁM</Text>
+              <Text style={styles.continueText}>Tiếp tục</Text>
               <ArrowRightIcon size={20} color={COLORS.SURFACE} />
             </LinearGradient>
           ) : (
             <View style={[styles.continueButton, styles.continueDisabled]}>
-              <Text style={styles.continueText}>TIẾP TỤC XÁC NHẬN ĐẶT KHÁM</Text>
+              <Text style={styles.continueText}>Tiếp tục</Text>
               <ArrowRightIcon size={20} color={COLORS.SURFACE} />
             </View>
           )}
@@ -365,6 +572,33 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   screen: { backgroundColor: COLORS.BACKGROUND, paddingBottom: 0 },
   content: { paddingHorizontal: SCREEN_PADDING, paddingTop: 14, paddingBottom: 24 },
+  datePickerCard: {
+    marginBottom: 14,
+    padding: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLORS.BORDER,
+    backgroundColor: COLORS.SURFACE,
+  },
+  datePickerTitle: { fontFamily: FONTS.BOLD, fontSize: 15, color: COLORS.PRIMARY },
+  dateList: { gap: 8, paddingTop: 14, paddingBottom: 2 },
+  dateOption: {
+    minWidth: 76,
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 10,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: COLORS.BORDER,
+    backgroundColor: '#F6FAFE',
+  },
+  dateOptionSelected: { borderColor: COLORS.PRIMARY, backgroundColor: COLORS.PRIMARY },
+  dateOptionDisabled: { opacity: 0.45 },
+  dateWeekday: { fontFamily: FONTS.SEMI_BOLD, fontSize: 10, color: COLORS.TEXT_MUTED },
+  dateNumber: { fontFamily: FONTS.BOLD, fontSize: 13, color: COLORS.TEXT },
+  dateAvailability: { fontFamily: FONTS.REGULAR, fontSize: 9, color: COLORS.TEXT_MUTED },
+  dateTextSelected: { color: COLORS.SURFACE },
   doctorCard: {
     overflow: 'hidden',
     borderRadius: 18,
@@ -417,17 +651,6 @@ const styles = StyleSheet.create({
   },
   dayLabel: { fontFamily: FONTS.REGULAR, fontSize: 11, color: MUTED_TEXT },
   dayValue: { marginTop: 2, fontFamily: FONTS.BOLD, fontSize: 13, color: COLORS.PRIMARY },
-  changeDayButton: {
-    height: 32,
-    paddingHorizontal: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: COLORS.BORDER,
-    backgroundColor: COLORS.SURFACE,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  changeDayText: { fontFamily: FONTS.BOLD, fontSize: 12, color: COLORS.PRIMARY },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -466,6 +689,9 @@ const styles = StyleSheet.create({
   },
   legendText: { fontFamily: FONTS.REGULAR, fontSize: 11, color: COLORS.TEXT_MUTED },
   loadingBox: { height: 120, alignItems: 'center', justifyContent: 'center' },
+  emptySlots: { alignItems: 'center', gap: 8, paddingVertical: 18 },
+  emptyText: { textAlign: 'center', fontFamily: FONTS.REGULAR, fontSize: 13, color: MUTED_TEXT },
+  retryText: { fontFamily: FONTS.SEMI_BOLD, fontSize: 13, color: COLORS.PRIMARY_LIGHT },
   shiftCard: {
     marginBottom: 14,
     padding: CARD_PADDING,
@@ -576,24 +802,12 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     elevation: 10,
   },
-  summaryRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    gap: 12,
-    marginBottom: 14,
-  },
   summaryInfo: { flex: 1 },
   summaryLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   summaryDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.PRIMARY },
   summaryLabel: { fontFamily: FONTS.SEMI_BOLD, fontSize: 13, color: COLORS.PRIMARY },
   summaryText: { marginTop: 4, fontFamily: FONTS.BOLD, fontSize: 16, lineHeight: 22, color: COLORS.TEXT },
   summaryEmpty: { marginTop: 4, fontFamily: FONTS.REGULAR, fontSize: 14, color: MUTED_TEXT },
-  priceBox: { alignItems: 'flex-end' },
-  priceLabel: { fontFamily: FONTS.REGULAR, fontSize: 12, color: MUTED_TEXT },
-  priceRow: { flexDirection: 'row', alignItems: 'baseline', marginTop: 2 },
-  priceValue: { fontFamily: FONTS.BOLD, fontSize: 28, color: COLORS.PRIMARY },
-  priceUnit: { marginLeft: 4, fontFamily: FONTS.SEMI_BOLD, fontSize: 14, color: COLORS.PRIMARY },
   continueShadow: {
     borderRadius: 22,
     shadowColor: COLORS.PRIMARY_LIGHT,

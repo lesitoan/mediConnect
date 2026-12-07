@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Check, ChevronRight, Home, ShieldCheck } from "@/components/layout/icons";
 import { useAuth } from "@/features/auth/useAuth";
 import { fmt, getInvoice, totals } from "../data";
 import { markPaid, usePaidVisits } from "../paidStore";
-import { BillTable, DoctorPanel, HeaderCard, Settlement } from "./InvoiceParts";
+import { InvoiceDocument } from "./InvoiceParts";
+import InvoiceDownloadButton from "./InvoiceDownloadButton";
 import PaymentMethods, { type MethodKey } from "./PaymentMethods";
 
 function Notice({
@@ -41,6 +42,7 @@ export default function PaymentPage({ code }: { code: string }) {
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<null | "paid" | "counter">(null);
+  const invoiceRef = useRef<HTMLDivElement>(null);
 
   if (!ready) return <div className="min-h-[70vh]" aria-hidden="true" />;
 
@@ -142,22 +144,25 @@ export default function PaymentPage({ code }: { code: string }) {
   } else {
     body = (
       <div className="space-y-6">
-        <HeaderCard inv={inv} />
+        <div className="flex justify-end">
+          <InvoiceDownloadButton
+            invoiceRef={invoiceRef}
+            invoiceCode={inv.invoiceNo}
+            className="inline-flex items-center gap-2 rounded-full bg-[#0A5A84] px-5 py-3 text-xs font-bold text-white transition hover:bg-[#08486B]"
+          />
+        </div>
+        <div ref={invoiceRef}>
+          <InvoiceDocument inv={inv} />
+        </div>
         <div className="grid items-start gap-6 lg:grid-cols-[320px_1fr]">
-          <aside className="lg:sticky lg:top-32">
-            <DoctorPanel inv={inv} />
-          </aside>
-          <div className="space-y-6">
-            <BillTable inv={inv} />
-            <Settlement inv={inv} />
-            <PaymentMethods
-              code={inv.code}
-              remaining={remaining}
-              paying={paying}
-              error={error}
-              onPay={handlePay}
-            />
-          </div>
+          <div className="hidden lg:block" aria-hidden="true" />
+          <PaymentMethods
+            code={inv.code}
+            remaining={remaining}
+            paying={paying}
+            error={error}
+            onPay={handlePay}
+          />
         </div>
       </div>
     );

@@ -1,12 +1,8 @@
+import { apiRequest } from './apiClient';
+
 export type CreateAppointmentPayload = {
-  profileId: string;
-  serviceId: string;
-  doctorId: string;
-  dateKey: string;
-  slotId: string;
-  startTime: string;
-  endTime: string;
-  note: string;
+  appointmentSlotId: string;
+  reason?: string;
 };
 
 export type CreatedAppointment = {
@@ -14,11 +10,23 @@ export type CreatedAppointment = {
   code: string;
 };
 
+type CreatedAppointmentResponse = {
+  id: string;
+  appointmentCode: string;
+};
+
 export async function createAppointment(
   payload: CreateAppointmentPayload,
 ): Promise<CreatedAppointment> {
+  const appointment = await apiRequest<CreatedAppointmentResponse>(
+    '/me/appointments',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
   return {
-    id: `appointment-${payload.slotId}`,
-    code: `LK-${String(Date.now()).slice(-6)}`,
+    id: appointment.id,
+    code: appointment.appointmentCode,
   };
 }

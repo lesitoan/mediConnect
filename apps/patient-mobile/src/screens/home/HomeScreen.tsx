@@ -15,26 +15,18 @@ import { LinearGradient } from 'expo-linear-gradient';
 import ScreenContainer from '../../components/ScreenContainer';
 import FloatingAiButton from '../../components/FloatingAiButton';
 import {
-  BadgePercentIcon,
-  BookHeartIcon,
   ChevronRightIcon,
-  HeartHandshakeIcon,
   HeartPulseIcon,
-  LookupColorIcon,
   NewspaperIcon,
-  PhoneCallIcon,
   SearchIcon,
   ShieldCheckIcon,
   SlidersIcon,
-  SparklesIcon,
   StarIcon,
   type IconComponent,
 } from '../../components/icons';
 import {
   BotColorIcon,
   ClipboardPulseColorIcon,
-  CreditCardColorIcon,
-  FlaskSearchColorIcon,
   FolderClockColorIcon,
   ReceiptColorIcon,
   StethoscopeColorIcon,
@@ -62,22 +54,10 @@ type NewsItem = {
 const MAIN_FEATURES: Feature[] = [
   { key: 'booking', label: 'Đặt khám', Icon: StethoscopeColorIcon },
   { key: 'booking-history', label: 'Lịch sử đặt khám', Icon: FolderClockColorIcon },
-  { key: 'payment', label: 'Thanh toán viện phí', Icon: CreditCardColorIcon },
+  { key: 'rating', label: 'Đánh giá', Icon: StarIcon },
   { key: 'invoice', label: 'Hoá đơn', Icon: ReceiptColorIcon },
   { key: 'health-record', label: 'Hồ sơ sức khoẻ', Icon: ClipboardPulseColorIcon },
-  { key: 'lab-results', label: 'Kết quả cận lâm sàng', Icon: FlaskSearchColorIcon },
-  { key: 'search', label: 'Tra cứu', Icon: LookupColorIcon },
   { key: 'chatbot', label: 'Chatbot', Icon: BotColorIcon, isAi: true },
-];
-
-const OTHER_FEATURES: Feature[] = [
-  { key: 'guide', label: 'Hướng dẫn khách hàng', Icon: HeartHandshakeIcon },
-  { key: 'featured-services', label: 'Dịch vụ nổi bật', Icon: SparklesIcon },
-  { key: 'price-list', label: 'Bảng giá dịch vụ kỹ thuật', Icon: BadgePercentIcon },
-  { key: 'health-library', label: 'Thư viện sức khoẻ', Icon: BookHeartIcon },
-  { key: 'news-events', label: 'Tin tức - Sự kiện', Icon: NewspaperIcon },
-  { key: 'contact', label: 'Liên hệ', Icon: PhoneCallIcon },
-  { key: 'rating', label: 'Đánh giá', Icon: StarIcon },
 ];
 
 const NEWS: NewsItem[] = [
@@ -292,12 +272,6 @@ export default function HomeScreen({
             ))}
           </View>
 
-          <View style={styles.otherSection}>
-            <Text style={styles.sectionTitle}>Chức năng khác</Text>
-            <View style={styles.otherGrid}>
-              <FeatureGrid items={OTHER_FEATURES} isTinted={false} onPress={onPressFeature} />
-            </View>
-          </View>
         </ScrollView>
       </ScreenContainer>
       <FloatingAiButton onPress={onPressAiChat} />
@@ -384,7 +358,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 20 },
-  gridItem: { width: '25%', alignItems: 'center' },
+  gridItem: { width: '33.3333%', alignItems: 'center' },
   iconWrap: { width: 60, height: 60, overflow: 'visible' },
   iconBox: {
     width: 60,
@@ -515,6 +489,4 @@ const styles = StyleSheet.create({
   },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.DOT_INACTIVE },
   dotActive: { width: 24, backgroundColor: COLORS.PRIMARY_LIGHT },
-  otherSection: { marginTop: 28, paddingHorizontal: SCREEN_PADDING },
-  otherGrid: { marginTop: 16 },
 });

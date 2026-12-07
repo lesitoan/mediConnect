@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text as RNText,
@@ -10,10 +12,12 @@ import {
   View,
   type TextProps,
 } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import ScreenContainer from '../../components/ScreenContainer';
 import {
   ArrowLeftIcon,
   CalendarClockIcon,
+  CheckCircleIcon,
   ClockIcon,
   MapPinIcon,
   StarIcon,
@@ -21,15 +25,35 @@ import {
   XCircleIcon,
 } from '../../components/icons';
 import { COLORS, FONTS } from '../../constants/theme';
-// Import service để load Mock Data
 import {
+  cancelAppointment,
   getAppointmentById,
   formatFee,
   type Appointment,
 } from '../../services/appointmentService';
+import { getApiErrorMessage } from '../../services/apiClient';
+import { getProfiles, type Profile } from '../../services/profileService';
 
 function Text(props: TextProps) {
   return <RNText allowFontScaling={false} {...props} />;
+}
+
+function WarningIcon({ size, color }: { size: number; color: string }) {
+  return (
+    <Svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <Path d="M10.3 3.9 2.4 17.6A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-2.9L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+      <Path d="M12 9v4M12 17h.01" />
+    </Svg>
+  );
 }
 
 const REASONS = [
@@ -39,6 +63,13 @@ const REASONS = [
   'Thời gian không còn phù hợp',
   'Lý do khác (Vui lòng ghi rõ)',
 ];
+
+const getInitials = (fullName: string) => {
+  const parts = fullName.trim().split(/\s+/);
+  const first = parts[0]?.[0] ?? '';
+  const last = parts.length > 1 ? parts[parts.length - 1][0] : '';
+  return `${first}${last}`.toUpperCase();
+};
 
 type CancelAppointmentScreenProps = {
   appointmentId: string;
@@ -53,20 +84,28 @@ export default function CancelAppointmentScreen({
   appointmentCode,
   onPressBack,
   onPressReschedule,
-  onConfirmCancel,
 }: CancelAppointmentScreenProps) {
   const [appointment, setAppointment] = useState<Appointment | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isConfirmationModalVisible, setIsConfirmationModalVisible] = useState(false);
+  const [isSuccessModalVisible, setIsSuccessModalVisible] = useState(false);
   const [selectedReason, setSelectedReason] = useState<string>('Bận việc cá nhân / Công tác đột xuất');
   const [otherReason, setOtherReason] = useState('');
 
-  // Load Mock Data từ Service
   useEffect(() => {
     let isActive = true;
     (async () => {
       try {
-        const data = await getAppointmentById(appointmentId);
-        if (isActive) setAppointment(data);
+        const [profiles, appointmentData] = await Promise.all([
+          getProfiles(),
+          getAppointmentById(appointmentId),
+        ]);
+        if (isActive) {
+          setProfile(profiles.find((item) => item.isSelf) ?? profiles[0] ?? null);
+          setAppointment(appointmentData);
+        }
       } finally {
         if (isActive) setIsLoading(false);
       }
@@ -74,27 +113,42 @@ export default function CancelAppointmentScreen({
     return () => { isActive = false; };
   }, [appointmentId]);
 
+  const submitCancellation = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      const reason =
+        selectedReason === 'Lý do khác (Vui lòng ghi rõ)'
+          ? otherReason.trim()
+          : selectedReason;
+      await cancelAppointment(appointmentId, reason);
+      setIsConfirmationModalVisible(false);
+      setIsSuccessModalVisible(true);
+    } catch (error: unknown) {
+      Alert.alert(
+        'Không thể hủy lịch',
+        getApiErrorMessage(error, 'Vui lòng thử lại sau.'),
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const closeSuccessModal = () => {
+    setIsSuccessModalVisible(false);
+    onPressBack?.();
+  };
+
   const handleConfirm = () => {
     if (selectedReason === 'Lý do khác (Vui lòng ghi rõ)' && !otherReason.trim()) {
       Alert.alert('Thông báo', 'Vui lòng nhập chi tiết lý do hủy.');
       return;
     }
     
-    Alert.alert(
-      'Xác nhận hủy',
-      'Bạn có chắc chắn muốn hủy lịch khám này không?',
-      [
-        { text: 'Quay lại', style: 'cancel' },
-        { 
-          text: 'Đồng ý hủy', 
-          style: 'destructive',
-          onPress: () => {
-            onConfirmCancel?.();
-          }
-        },
-      ]
-    );
+    setIsConfirmationModalVisible(true);
   };
+
+  const confirmationCode = appointment?.code || appointmentCode;
 
   if (isLoading) {
     return (
@@ -113,7 +167,7 @@ export default function CancelAppointmentScreen({
         </TouchableOpacity>
         <View style={styles.headerTitleBlock}>
           <Text style={styles.headerTitle}>Hủy lịch hẹn</Text>
-          <Text style={styles.headerSub}>Phiếu khám #{appointmentCode}</Text>
+          <Text style={styles.headerSub}>Phiếu khám #{confirmationCode}</Text>
         </View>
       </View>
 
@@ -122,11 +176,15 @@ export default function CancelAppointmentScreen({
         {/* PATIENT CARD */}
         <View style={styles.patientCard}>
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>TQ</Text>
+            <Text style={styles.avatarText}>
+              {profile ? getInitials(profile.fullName) : '--'}
+            </Text>
           </View>
           <View style={styles.patientInfo}>
-            <Text style={styles.patientName}>TRẦN THỊ QUỲNH</Text>
-            <Text style={styles.patientCode}>Mã BN: MC-0502537</Text>
+            <Text style={styles.patientName}>
+              {profile ? profile.fullName.toUpperCase() : 'Chưa cập nhật'}
+            </Text>
+            {profile ? <Text style={styles.patientCode}>Mã BN: {profile.code}</Text> : null}
           </View>
         </View>
 
@@ -138,7 +196,7 @@ export default function CancelAppointmentScreen({
               <Text style={styles.statusText}>ĐÃ XÁC NHẬN • SẮP DIỄN RA</Text>
             </View>
             <View style={styles.codeBadge}>
-              <Text style={styles.codeText}>#{appointmentCode}</Text>
+              <Text style={styles.codeText}>#{confirmationCode}</Text>
             </View>
           </View>
 
@@ -247,9 +305,20 @@ export default function CancelAppointmentScreen({
 
         {/* ACTION BUTTONS */}
         <View style={styles.actionSection}>
-          <TouchableOpacity style={styles.confirmCancelBtn} activeOpacity={0.85} onPress={handleConfirm}>
-            <XCircleIcon size={18} color={COLORS.SURFACE} />
-            <Text style={styles.confirmCancelText}>XÁC NHẬN HỦY LỊCH HẸN</Text>
+          <TouchableOpacity
+            style={[styles.confirmCancelBtn, isSubmitting && styles.actionDisabled]}
+            activeOpacity={0.85}
+            disabled={isSubmitting}
+            onPress={handleConfirm}
+          >
+            {isSubmitting ? (
+              <ActivityIndicator color={COLORS.SURFACE} />
+            ) : (
+              <>
+                <XCircleIcon size={18} color={COLORS.SURFACE} />
+                <Text style={styles.confirmCancelText}>XÁC NHẬN HỦY LỊCH HẸN</Text>
+              </>
+            )}
           </TouchableOpacity>
 
           <View style={styles.secondaryActions}>
@@ -264,6 +333,130 @@ export default function CancelAppointmentScreen({
         </View>
 
       </ScrollView>
+
+      <Modal
+        visible={isConfirmationModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsConfirmationModalVisible(false)}
+      >
+        <Pressable
+          style={styles.confirmationBackdrop}
+          onPress={() => setIsConfirmationModalVisible(false)}
+        >
+          <Pressable style={styles.confirmationCard} onPress={() => {}}>
+            <View style={styles.confirmationIcon}>
+              <WarningIcon size={28} color="#D92D20" />
+            </View>
+            <Text style={styles.confirmationTitle}>Xác nhận hủy lịch hẹn</Text>
+            <Text style={styles.confirmationMessage}>
+              Bạn có chắc chắn muốn hủy lịch khám này không?
+            </Text>
+            <View style={styles.confirmationSummary}>
+              <View style={styles.confirmationSummaryRow}>
+                <Text style={styles.confirmationSummaryLabel}>Bác sĩ</Text>
+                <Text style={styles.confirmationSummaryValue}>
+                  {appointment?.doctorName ?? 'Chưa cập nhật'}
+                </Text>
+              </View>
+              <View style={styles.confirmationSummaryRow}>
+                <Text style={styles.confirmationSummaryLabel}>Thời gian</Text>
+                <Text style={styles.confirmationSummaryValue}>
+                  {appointment
+                    ? `${appointment.time} • ${appointment.weekday}, ${appointment.date}`
+                    : 'Chưa cập nhật'}
+                </Text>
+              </View>
+              {confirmationCode ? (
+                <View style={styles.confirmationSummaryRow}>
+                  <Text style={styles.confirmationSummaryLabel}>Mã lịch</Text>
+                  <Text style={styles.confirmationSummaryValue}>#{confirmationCode}</Text>
+                </View>
+              ) : null}
+            </View>
+            <View style={styles.confirmationActions}>
+              <TouchableOpacity
+                style={styles.confirmationBackButton}
+                activeOpacity={0.85}
+                disabled={isSubmitting}
+                onPress={() => setIsConfirmationModalVisible(false)}
+              >
+                <Text style={styles.confirmationBackButtonText}>Quay lại</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.confirmationCancelButton,
+                  isSubmitting && styles.actionDisabled,
+                ]}
+                activeOpacity={0.85}
+                disabled={isSubmitting}
+                onPress={() => { void submitCancellation(); }}
+              >
+                {isSubmitting ? (
+                  <ActivityIndicator color={COLORS.SURFACE} />
+                ) : (
+                  <Text style={styles.confirmationCancelButtonText}>Xác nhận hủy</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal
+        visible={isSuccessModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={closeSuccessModal}
+      >
+        <Pressable
+          style={styles.successBackdrop}
+          onPress={closeSuccessModal}
+        >
+          <Pressable style={styles.successCard} onPress={() => {}}>
+            <View style={styles.successIcon}>
+              <CheckCircleIcon size={28} color="#1E8E4E" />
+            </View>
+            <Text style={styles.successTitle}>Hủy lịch thành công</Text>
+            <Text style={styles.successSubtitle}>
+              Phiếu khám #{confirmationCode} đã được hủy.
+            </Text>
+            <View style={styles.successInfoCard}>
+              <View style={styles.successInfoRow}>
+                <Text style={styles.successInfoLabel}>Trạng thái</Text>
+                <Text style={styles.successStatus}>Đã hủy</Text>
+              </View>
+              <View style={styles.successInfoRow}>
+                <Text style={styles.successInfoLabel}>Bác sĩ</Text>
+                <Text style={styles.successInfoValue}>
+                  {appointment?.doctorName ?? 'Chưa cập nhật'}
+                </Text>
+              </View>
+              <View style={styles.successInfoRow}>
+                <Text style={styles.successInfoLabel}>Thời gian</Text>
+                <Text style={styles.successInfoValue}>
+                  {appointment
+                    ? `${appointment.time} • ${appointment.weekday}, ${appointment.date}`
+                    : 'Chưa cập nhật'}
+                </Text>
+              </View>
+              <View style={styles.successInfoRow}>
+                <Text style={styles.successInfoLabel}>Phòng</Text>
+                <Text style={styles.successInfoValue}>
+                  {appointment?.room ?? 'Chưa cập nhật'}
+                </Text>
+              </View>
+            </View>
+            <TouchableOpacity
+              style={styles.successButton}
+              activeOpacity={0.85}
+              onPress={closeSuccessModal}
+            >
+              <Text style={styles.successButtonText}>Đóng</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </ScreenContainer>
   );
 }
@@ -476,4 +669,182 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   rescheduleBtnText: { fontFamily: FONTS.SEMI_BOLD, fontSize: 14, color: COLORS.PRIMARY_LIGHT },
+  actionDisabled: { opacity: 0.6 },
+  confirmationBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    backgroundColor: 'rgba(15, 41, 66, 0.48)',
+  },
+  confirmationCard: {
+    width: '100%',
+    maxWidth: 380,
+    padding: 22,
+    borderRadius: 24,
+    alignItems: 'center',
+    backgroundColor: COLORS.SURFACE,
+  },
+  confirmationIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FEF3F2',
+  },
+  confirmationTitle: {
+    marginTop: 12,
+    fontFamily: FONTS.BOLD,
+    fontSize: 18,
+    color: '#005B8D',
+    textAlign: 'center',
+  },
+  confirmationMessage: {
+    marginTop: 5,
+    fontFamily: FONTS.REGULAR,
+    fontSize: 13,
+    color: COLORS.TEXT_MUTED,
+    textAlign: 'center',
+  },
+  confirmationSummary: {
+    width: '100%',
+    marginTop: 16,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E4EAF0',
+    backgroundColor: '#F8FAFC',
+    gap: 10,
+  },
+  confirmationSummaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 14,
+  },
+  confirmationSummaryLabel: {
+    flexShrink: 0,
+    fontFamily: FONTS.REGULAR,
+    fontSize: 12,
+    color: COLORS.TEXT_MUTED,
+  },
+  confirmationSummaryValue: {
+    flex: 1,
+    textAlign: 'right',
+    fontFamily: FONTS.SEMI_BOLD,
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.TEXT,
+  },
+  confirmationActions: {
+    width: '100%',
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 18,
+  },
+  confirmationBackButton: {
+    flex: 1,
+    height: 46,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#005B8D',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#EFF6FA',
+  },
+  confirmationBackButtonText: {
+    fontFamily: FONTS.BOLD,
+    fontSize: 13,
+    color: '#005B8D',
+  },
+  confirmationCancelButton: {
+    flex: 1,
+    height: 46,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#D92D20',
+  },
+  confirmationCancelButtonText: {
+    fontFamily: FONTS.BOLD,
+    fontSize: 13,
+    color: COLORS.SURFACE,
+  },
+  successBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    backgroundColor: 'rgba(15, 41, 66, 0.48)',
+  },
+  successCard: {
+    width: '100%',
+    maxWidth: 380,
+    padding: 22,
+    borderRadius: 24,
+    alignItems: 'center',
+    backgroundColor: COLORS.SURFACE,
+  },
+  successIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#E3F6EA',
+  },
+  successTitle: {
+    marginTop: 12,
+    fontFamily: FONTS.BOLD,
+    fontSize: 18,
+    color: COLORS.TEXT,
+    textAlign: 'center',
+  },
+  successSubtitle: {
+    marginTop: 4,
+    fontFamily: FONTS.REGULAR,
+    fontSize: 13,
+    color: COLORS.TEXT_MUTED,
+    textAlign: 'center',
+  },
+  successInfoCard: {
+    width: '100%',
+    marginTop: 14,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+    backgroundColor: '#EFF6FF',
+    gap: 10,
+  },
+  successInfoRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 14 },
+  successInfoLabel: {
+    flexShrink: 0,
+    fontFamily: FONTS.REGULAR,
+    fontSize: 12,
+    color: COLORS.TEXT_MUTED,
+  },
+  successInfoValue: {
+    flex: 1,
+    textAlign: 'right',
+    fontFamily: FONTS.SEMI_BOLD,
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.TEXT,
+  },
+  successStatus: {
+    fontFamily: FONTS.BOLD,
+    fontSize: 12,
+    color: '#1E8E4E',
+  },
+  successButton: {
+    width: '100%',
+    height: 44,
+    marginTop: 16,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.PRIMARY_LIGHT,
+  },
+  successButtonText: { fontFamily: FONTS.BOLD, fontSize: 14, color: COLORS.SURFACE },
 });

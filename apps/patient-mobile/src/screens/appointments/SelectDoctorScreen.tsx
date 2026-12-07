@@ -22,12 +22,12 @@ import {
   CheckIcon,
   ClockIcon,
   MedicalSquareIcon,
-  ShieldCheckIcon,
   SPECIALTY_ICONS,
   StarIcon,
   UsersIcon,
 } from '../../components/bookingIcons';
 import { COLORS, FONTS } from '../../constants/theme';
+import { getApiErrorMessage } from '../../services/apiClient';
 import type { Profile } from '../../services/profileService';
 import {
   getAvailableDoctors,
@@ -35,7 +35,7 @@ import {
   type Doctor,
   type ScheduleDay,
 } from '../../services/scheduleService';
-import type { Specialty, SpecialtyService } from '../../services/specialtyService';
+import type { Specialty } from '../../services/specialtyService';
 
 function Text(props: TextProps) {
   return <RNText allowFontScaling={false} {...props} />;
@@ -54,7 +54,6 @@ const CARD_BUTTON_COLOR = '#5AB3E3';
 
 const pad = (value: number) => String(value).padStart(2, '0');
 const formatDate = (day: ScheduleDay) => `${pad(day.day)}/${pad(day.month)}/${day.year}`;
-const formatFee = (value: number) => `${String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '.')}đ`;
 
 export type DoctorSelection = {
   day: ScheduleDay;
@@ -64,7 +63,6 @@ export type DoctorSelection = {
 type SelectDoctorScreenProps = {
   profile: Profile;
   specialty: Specialty;
-  service: SpecialtyService;
   onPressBack?: () => void;
   onPressHome?: () => void;
   onContinue?: (selection: DoctorSelection) => void;
@@ -72,7 +70,7 @@ type SelectDoctorScreenProps = {
 
 export default function SelectDoctorScreen({
   profile,
-  service,
+  specialty,
   onPressBack,
   onPressHome,
   onContinue,
@@ -83,17 +81,28 @@ export default function SelectDoctorScreen({
 
   const [days, setDays] = useState<ScheduleDay[]>([]);
   const [isLoadingDays, setIsLoadingDays] = useState(true);
+  const [daysError, setDaysError] = useState<string | null>(null);
+  const [daysRetryKey, setDaysRetryKey] = useState(0);
   const [isDaysExpanded, setIsDaysExpanded] = useState(false);
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [isLoadingDoctors, setIsLoadingDoctors] = useState(false);
+  const [doctorsError, setDoctorsError] = useState<string | null>(null);
+  const [doctorsRetryKey, setDoctorsRetryKey] = useState(0);
   const [selectedDoctorId, setSelectedDoctorId] = useState<string | null>(null);
 
   useEffect(() => {
     let isActive = true;
-    getScheduleDays(service.id)
+    setIsLoadingDays(true);
+    setDaysError(null);
+    getScheduleDays(specialty.id)
       .then((data) => {
         if (isActive) setDays(data);
+      })
+      .catch((error: unknown) => {
+        if (isActive) {
+          setDaysError(getApiErrorMessage(error, 'Không thể tải ngày khám.'));
+        }
       })
       .finally(() => {
         if (isActive) setIsLoadingDays(false);
@@ -101,18 +110,25 @@ export default function SelectDoctorScreen({
     return () => {
       isActive = false;
     };
-  }, [service.id]);
+  }, [specialty.id, daysRetryKey]);
 
   useEffect(() => {
     if (!selectedDateKey) {
       setDoctors([]);
+      setDoctorsError(null);
       return undefined;
     }
     let isActive = true;
     setIsLoadingDoctors(true);
-    getAvailableDoctors(service.id, selectedDateKey)
+    setDoctorsError(null);
+    getAvailableDoctors(specialty.id, selectedDateKey)
       .then((data) => {
         if (isActive) setDoctors(data);
+      })
+      .catch((error: unknown) => {
+        if (isActive) {
+          setDoctorsError(getApiErrorMessage(error, 'Không thể tải bác sĩ còn lịch.'));
+        }
       })
       .finally(() => {
         if (isActive) setIsLoadingDoctors(false);
@@ -120,12 +136,12 @@ export default function SelectDoctorScreen({
     return () => {
       isActive = false;
     };
-  }, [service.id, selectedDateKey]);
+  }, [specialty.id, selectedDateKey, doctorsRetryKey]);
 
   const selectedDay = days.find((item) => item.dateKey === selectedDateKey);
   const selectedDoctor = doctors.find((item) => item.id === selectedDoctorId);
   const canContinue = !!selectedDay && !!selectedDoctor;
-  const ServiceIcon = SPECIALTY_ICONS[service.iconKey];
+  const SpecialtyIcon = SPECIALTY_ICONS[specialty.iconKey];
 
   const handleSelectDay = (day: ScheduleDay) => {
     if (day.isFullyBooked) return;
@@ -198,29 +214,37 @@ export default function SelectDoctorScreen({
 
         <View style={styles.flex}>
           <View style={styles.doctorNameRow}>
-            <Text style={styles.doctorName}>{doctor.fullName.toUpperCase()}</Text>
-            <View style={styles.ratingRow}>
-              <StarIcon size={13} color={RATING_COLOR} />
-              <Text style={styles.ratingText}>{doctor.rating.toFixed(1)}</Text>
-            </View>
+            <Text style={styles.doctorName}>{(doctor.fullName ?? '').toUpperCase()}</Text>
+            {doctor.rating !== undefined ? (
+              <View style={styles.ratingRow}>
+                <StarIcon size={13} color={RATING_COLOR} />
+                <Text style={styles.ratingText}>{doctor.rating.toFixed(1)}</Text>
+              </View>
+            ) : null}
           </View>
 
-          <Text style={styles.doctorInfo}>
-            Học hàm học vị: <Text style={styles.doctorInfoValue}>{doctor.academicTitle}</Text>
-          </Text>
-          <Text style={styles.doctorInfo}>
-            Kinh nghiệm: <Text style={styles.doctorInfoValue}>{doctor.experience}</Text>
-          </Text>
-          <Text style={styles.doctorInfo}>
-            Chức vụ: <Text style={styles.doctorInfoValue}>{doctor.position}</Text>
-          </Text>
+          {doctor.academicTitle ? (
+            <Text style={styles.doctorInfo}>
+              <Text style={styles.doctorInfoValue}>{doctor.academicTitle}</Text>
+            </Text>
+          ) : null}
+          {doctor.experience ? (
+            <Text style={styles.doctorInfo}>
+              Kinh nghiệm: <Text style={styles.doctorInfoValue}>{doctor.experience}</Text>
+            </Text>
+          ) : null}
+          {doctor.position ? (
+            <Text style={styles.doctorInfo}>
+              <Text style={styles.doctorInfoValue}>{doctor.position}</Text>
+            </Text>
+          ) : null}
 
           <TouchableOpacity
             style={[styles.pickButton, isSelected && styles.pickButtonSelected]}
             activeOpacity={0.85}
             onPress={() => setSelectedDoctorId(doctor.id)}
           >
-            <Text style={styles.pickButtonText}>{isSelected ? 'ĐÃ CHỌN' : 'CHỌN GIỜ KHÁM'}</Text>
+            <Text style={styles.pickButtonText}>{isSelected ? 'Đã chọn' : 'Chọn bác sĩ'}</Text>
             {isSelected ? (
               <CheckIcon size={14} color={COLORS.SURFACE} strokeWidth={3} />
             ) : (
@@ -249,25 +273,23 @@ export default function SelectDoctorScreen({
             <UsersIcon size={20} color={COLORS.PRIMARY} />
             <Text style={styles.sectionTitle}>2. Chọn bác sĩ</Text>
           </View>
-          <Text style={styles.sortText}>Sắp xếp: Phù hợp nhất</Text>
         </View>
 
         {isLoadingDoctors ? (
           <View style={styles.loadingBox}>
             <ActivityIndicator color={COLORS.PRIMARY_LIGHT} />
           </View>
+        ) : doctorsError ? (
+          <View style={styles.errorBox}>
+            <Text style={styles.emptyText}>{doctorsError}</Text>
+            <TouchableOpacity onPress={() => setDoctorsRetryKey((value) => value + 1)}>
+              <Text style={styles.retryText}>Thử lại</Text>
+            </TouchableOpacity>
+          </View>
         ) : doctors.length === 0 ? (
           <Text style={styles.emptyText}>Không có bác sĩ còn lịch trong ngày này.</Text>
         ) : (
-          <>
-            {doctors.map(renderDoctorCard)}
-            <View style={styles.noteCard}>
-              <ShieldCheckIcon size={18} color={COLORS.PRIMARY_LIGHT} />
-              <Text style={styles.noteText}>
-                Bệnh nhân được đặt số thứ tự khám ưu tiên, miễn phí hủy hoặc đổi lịch khám trước 02 giờ.
-              </Text>
-            </View>
-          </>
+          doctors.map(renderDoctorCard)
         )}
       </View>
     );
@@ -284,14 +306,14 @@ export default function SelectDoctorScreen({
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.contextBar}>
-          <ServiceIcon size={16} color={COLORS.PRIMARY_LIGHT} />
+          <SpecialtyIcon size={16} color={COLORS.PRIMARY_LIGHT} />
           <Text style={styles.contextLabel} numberOfLines={1}>
-            Chuyên khoa: <Text style={styles.contextValue}>{service.name}</Text>
+            Chuyên khoa: <Text style={styles.contextValue}>{specialty.name}</Text>
           </Text>
           <View style={styles.contextDivider} />
           <UserIcon size={14} color={COLORS.PRIMARY_LIGHT} />
           <Text style={styles.contextProfile} numberOfLines={1}>
-            {profile.fullName.toUpperCase()}
+            {(profile.fullName ?? '').toUpperCase()}
           </Text>
         </View>
 
@@ -309,6 +331,15 @@ export default function SelectDoctorScreen({
           <View style={styles.loadingBox}>
             <ActivityIndicator color={COLORS.PRIMARY_LIGHT} />
           </View>
+        ) : daysError ? (
+          <View style={styles.errorBox}>
+            <Text style={styles.emptyText}>{daysError}</Text>
+            <TouchableOpacity onPress={() => setDaysRetryKey((value) => value + 1)}>
+              <Text style={styles.retryText}>Thử lại</Text>
+            </TouchableOpacity>
+          </View>
+        ) : days.length === 0 || days.every((day) => day.isFullyBooked) ? (
+          <Text style={styles.emptyText}>Chưa có ngày khám còn chỗ.</Text>
         ) : isDaysExpanded ? (
           <View style={styles.dayGrid}>{days.map(renderDayCard)}</View>
         ) : (
@@ -340,11 +371,6 @@ export default function SelectDoctorScreen({
               Chưa chọn giờ khám
             </Text>
           </View>
-          <View style={styles.summaryDivider} />
-          <View style={styles.summaryPrice}>
-            <Text style={styles.priceLabel}>TẠM TÍNH</Text>
-            <Text style={styles.priceValue}>{formatFee(service.minFee)}</Text>
-          </View>
         </View>
 
         <TouchableOpacity activeOpacity={0.85} disabled={!canContinue} onPress={handleContinue}>
@@ -355,12 +381,12 @@ export default function SelectDoctorScreen({
               end={{ x: 1, y: 0 }}
               style={styles.continueButton}
             >
-              <Text style={styles.continueText}>CHỌN GIỜ KHÁM VỚI BÁC SĨ</Text>
+              <Text style={styles.continueText}>Chọn giờ khám</Text>
               <ClockIcon size={18} color={COLORS.SURFACE} />
             </LinearGradient>
           ) : (
             <View style={[styles.continueButton, styles.continueDisabled]}>
-              <Text style={styles.continueText}>CHỌN GIỜ KHÁM VỚI BÁC SĨ</Text>
+              <Text style={styles.continueText}>Chọn giờ khám</Text>
               <ClockIcon size={18} color={COLORS.SURFACE} />
             </View>
           )}
@@ -404,8 +430,9 @@ const styles = StyleSheet.create({
   sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   sectionTitle: { fontFamily: FONTS.BOLD, fontSize: 17, color: COLORS.PRIMARY },
   sectionLink: { fontFamily: FONTS.SEMI_BOLD, fontSize: 12, color: COLORS.PRIMARY_LIGHT },
-  sortText: { fontFamily: FONTS.REGULAR, fontSize: 11, color: MUTED_TEXT },
   loadingBox: { height: 96, alignItems: 'center', justifyContent: 'center' },
+  errorBox: { alignItems: 'center', gap: 8, paddingVertical: 12 },
+  retryText: { fontFamily: FONTS.SEMI_BOLD, fontSize: 13, color: COLORS.PRIMARY_LIGHT },
   dayScroll: { flexGrow: 0, marginHorizontal: -SCREEN_PADDING },
   dayRow: { gap: 8, paddingHorizontal: SCREEN_PADDING },
   dayGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
@@ -494,17 +521,6 @@ const styles = StyleSheet.create({
   },
   pickButtonSelected: { backgroundColor: NAVY },
   pickButtonText: { fontFamily: FONTS.BOLD, fontSize: 11, color: COLORS.SURFACE },
-  noteCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: COLORS.BORDER,
-    backgroundColor: '#EAF2FB',
-  },
-  noteText: { flex: 1, fontFamily: FONTS.REGULAR, fontSize: 11, lineHeight: 16, color: COLORS.TEXT_MUTED },
   footer: {
     paddingHorizontal: SCREEN_PADDING,
     paddingTop: 12,
@@ -533,10 +549,6 @@ const styles = StyleSheet.create({
   },
   summaryDoctor: { fontFamily: FONTS.BOLD, fontSize: 13, color: COLORS.TEXT },
   summaryMeta: { marginTop: 2, fontFamily: FONTS.REGULAR, fontSize: 10, color: COLORS.PRIMARY_LIGHT },
-  summaryDivider: { width: 1, height: 30, backgroundColor: COLORS.BORDER },
-  summaryPrice: { alignItems: 'flex-end' },
-  priceLabel: { fontFamily: FONTS.SEMI_BOLD, fontSize: 9, color: MUTED_TEXT },
-  priceValue: { marginTop: 2, fontFamily: FONTS.BOLD, fontSize: 16, color: NAVY },
   continueButton: {
     flexDirection: 'row',
     alignItems: 'center',

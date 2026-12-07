@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react'; // FIX
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
-  Alert,
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -14,6 +14,11 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import ScreenContainer from '../../components/ScreenContainer';
 import Svg, { Path } from 'react-native-svg';
+import { ApiClientError } from '../../services/apiClient';
+import {
+  getApiErrorMessage as getAuthErrorMessage,
+  type OtpChallenge,
+} from '../../services/authService';
 
 const COLORS = {
   BACKGROUND: '#F6F9FF',
@@ -80,13 +85,14 @@ const HeartPulseIcon = createIcon(() => (
 ));
 
 type OtpScreenProps = {
-  phone?: string;
+  phone: string;
+  challenge: OtpChallenge;
+  onResend: () => Promise<OtpChallenge>;
   onPressBack?: () => void;
-  onVerified?: (code: string) => void;
+  onVerified?: (challengeId: string, code: string) => Promise<void> | void;
 };
 
 const OTP_LENGTH = 6;
-const RESEND_SECONDS = 60;
 
 const formatTime = (totalSeconds: number) => {
   const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
@@ -94,42 +100,112 @@ const formatTime = (totalSeconds: number) => {
   return `${minutes}:${seconds}`;
 };
 
-export default function OtpScreen({ phone, onPressBack, onVerified }: OtpScreenProps) {
-  const inputRef = useRef<ComponentRef<typeof TextInput>>(null); // FIX
+const maskContact = (contact: string) => {
+  if (contact.includes('@')) {
+    const [name, domain] = contact.split('@');
+    return `${name.slice(0, 2)}***@${domain}`;
+  }
+  return contact.length >= 7
+    ? `${contact.slice(0, 3)}****${contact.slice(-3)}`
+    : contact;
+};
+
+export default function OtpScreen({
+  phone,
+  challenge,
+  onResend,
+  onPressBack,
+  onVerified,
+}: OtpScreenProps) {
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [code, setCode] = useState('');
   const [isFocused, setIsFocused] = useState(false);
   const [error, setError] = useState('');
-  const [secondsLeft, setSecondsLeft] = useState(RESEND_SECONDS);
+  const [currentChallenge, setCurrentChallenge] = useState(challenge);
+  const [expiresIn, setExpiresIn] = useState(challenge.expiresIn);
+  const [retryAfter, setRetryAfter] = useState(challenge.retryAfter);
+  const [isRateLimited, setIsRateLimited] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    if (secondsLeft <= 0) return;
-    const timer = setTimeout(() => setSecondsLeft((current) => current - 1), 1000);
+    if (expiresIn <= 0 && retryAfter <= 0) return;
+    const timer = setTimeout(() => {
+      setExpiresIn((current) => Math.max(0, current - 1));
+      setRetryAfter((current) => Math.max(0, current - 1));
+    }, 1000);
     return () => clearTimeout(timer);
-  }, [secondsLeft]);
+  }, [expiresIn, retryAfter]);
+
+  useEffect(() => {
+    if (retryAfter === 0) setIsRateLimited(false);
+  }, [retryAfter]);
 
   const handleChange = (text: string) => {
     setCode(text.replace(/\D/g, '').slice(0, OTP_LENGTH));
     if (error) setError('');
   };
 
-  const handleVerify = () => {
+  const handleVerify = async () => {
+    if (isRateLimited && retryAfter > 0) {
+      setError(`Vui lòng chờ ${formatTime(retryAfter)} rồi thử lại.`);
+      return;
+    }
+    if (expiresIn <= 0) {
+      setError('Mã OTP đã hết hiệu lực. Vui lòng gửi lại mã.');
+      return;
+    }
     if (code.length < OTP_LENGTH) {
       setError('Vui lòng nhập đủ 6 chữ số');
       return;
     }
-    if (onVerified) {
-      onVerified(code);
-      return;
+    if (onVerified && !isSubmitting) {
+      try {
+        setIsSubmitting(true);
+        setError('');
+        await onVerified(currentChallenge.challengeId, code);
+      } catch (verificationError) {
+        setError(
+          getAuthErrorMessage(
+            verificationError,
+            'Mã xác thực không đúng hoặc đã hết hạn.',
+          ),
+        );
+        if (
+          verificationError instanceof ApiClientError &&
+          verificationError.status === 429
+        ) {
+          setIsRateLimited(true);
+          setRetryAfter(Math.max(1, currentChallenge.retryAfter));
+        }
+      } finally {
+        setIsSubmitting(false);
+      }
     }
-    Alert.alert('Xác nhận mã', `Số điện thoại: ${phone ?? ''}\nMã OTP: ${code}`);
   };
 
-  const handleResend = () => {
-    if (secondsLeft > 0) return;
-    setCode('');
+  const handleResend = async () => {
+    if (retryAfter > 0 || isSubmitting) return;
+    setIsSubmitting(true);
     setError('');
-    setSecondsLeft(RESEND_SECONDS);
-    inputRef.current?.focus();
+    try {
+      const nextChallenge = await onResend();
+      setCurrentChallenge(nextChallenge);
+      setExpiresIn(Math.max(0, nextChallenge.expiresIn));
+      setRetryAfter(Math.max(0, nextChallenge.retryAfter));
+      setCode('');
+      inputRef.current?.focus();
+    } catch (resendError) {
+      setError(getAuthErrorMessage(resendError, 'Không thể gửi lại mã OTP.'));
+      if (
+        resendError instanceof ApiClientError &&
+        resendError.status === 429
+      ) {
+        setIsRateLimited(true);
+        setRetryAfter(Math.max(1, currentChallenge.retryAfter));
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const activeIndex = Math.min(code.length, OTP_LENGTH - 1);
@@ -177,8 +253,7 @@ export default function OtpScreen({ phone, onPressBack, onVerified }: OtpScreenP
 
               <Text style={styles.title}>Nhập mã OTP</Text>
               <Text style={styles.description}>
-                Mã 6 chữ số đã được gửi tới tin nhắn trên điện thoại của bạn. Vui lòng nhập vào ô
-                bên dưới.
+                Mã 6 chữ số đã được gửi tới {maskContact(phone)}. Vui lòng nhập vào ô bên dưới.
               </Text>
 
               <Pressable style={styles.otpRow} onPress={() => inputRef.current?.focus()}>
@@ -211,26 +286,50 @@ export default function OtpScreen({ phone, onPressBack, onVerified }: OtpScreenP
                   maxLength={OTP_LENGTH}
                   autoFocus
                   caretHidden
+                  editable={!isSubmitting}
                 />
               </Pressable>
               {!!error && <Text style={styles.errorText}>{error}</Text>}
 
               <TouchableOpacity
-                style={styles.primaryButton}
+                style={[
+                  styles.primaryButton,
+                  (isSubmitting || expiresIn <= 0) && { opacity: 0.7 },
+                ]}
                 activeOpacity={0.85}
-                onPress={handleVerify}
+                onPress={() => void handleVerify()}
+                disabled={
+                  isSubmitting ||
+                  expiresIn <= 0 ||
+                  (isRateLimited && retryAfter > 0)
+                }
               >
-                <Text style={styles.primaryButtonText}>Xác nhận mã</Text>
+                {isSubmitting ? (
+                  <ActivityIndicator color={COLORS.SURFACE} />
+                ) : (
+                  <Text style={styles.primaryButtonText}>Xác nhận mã</Text>
+                )}
               </TouchableOpacity>
 
               <View style={styles.resendRow}>
                 <Text style={styles.resendLabel}>Chưa nhận được? </Text>
-                <TouchableOpacity onPress={handleResend} disabled={secondsLeft > 0} hitSlop={8}>
+                <TouchableOpacity
+                  onPress={() => void handleResend()}
+                  disabled={retryAfter > 0 || isSubmitting}
+                  hitSlop={8}
+                >
                   <Text style={styles.resendLink}>
-                    {secondsLeft > 0 ? `Gửi lại (${formatTime(secondsLeft)})` : 'Gửi lại'}
+                    {retryAfter > 0
+                      ? `Gửi lại sau ${formatTime(retryAfter)}`
+                      : 'Gửi lại mã OTP'}
                   </Text>
                 </TouchableOpacity>
               </View>
+              <Text style={styles.resendLabel}>
+                {expiresIn > 0
+                  ? `Mã có hiệu lực trong ${formatTime(expiresIn)}`
+                  : 'Mã OTP đã hết hiệu lực'}
+              </Text>
             </View>
           </ScrollView>
         </KeyboardAvoidingView>

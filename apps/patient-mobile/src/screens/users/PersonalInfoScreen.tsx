@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -27,46 +26,46 @@ import {
   LockIcon,
 } from '../../components/bookingIcons';
 import { COLORS, FONTS } from '../../constants/theme';
+import { getApiErrorMessage } from '../../services/apiClient';
 import {
+  getPersonalInfo,
   updatePersonalInfo,
+  type AccountProfile,
   type AccountGender,
 } from '../../services/accountService';
-import { getProfiles, type Profile } from '../../services/profileService';
 
 function Text(props: TextProps) {
   return <RNText allowFontScaling={false} {...props} />;
 }
 
-type AccountProfile = Profile & {
-  birthDate?: string;
-  gender?: string;
-  email?: string;
-};
-
 const SCREEN_PADDING = 16;
 const NAVY = '#12395C';
 const FIELD_BACKGROUND = '#EEF3F8';
 const BACKGROUND_GRADIENT = ['#E3EFFB', COLORS.BACKGROUND] as const;
-const EMAIL_PATTERN = /^\S+@\S+\.\S+$/;
 const BIRTH_DATE_PATTERN = /^(\d{2})\/(\d{2})\/(\d{4})$/;
 
 const GENDER_OPTIONS: { value: AccountGender; label: string }[] = [
   { value: 'MALE', label: 'Nam' },
   { value: 'FEMALE', label: 'Nữ' },
+  { value: 'OTHER', label: 'Khác' },
 ];
 
 const maskPhone = (phone: string) =>
   phone.length >= 7 ? `${phone.slice(0, 3)}****${phone.slice(-3)}` : phone;
 
-const splitFullName = (fullName: string) => {
-  const words = fullName.trim().split(/\s+/);
-  if (words.length < 2) return { lastName: '', firstName: words[0] ?? '' };
-  return { lastName: words.slice(0, -1).join(' '), firstName: words[words.length - 1] };
-};
-
 const formatBirthDateInput = (raw: string) => {
   const digits = raw.replace(/\D/g, '').slice(0, 8);
   return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean).join('/');
+};
+
+const formatBirthDateForInput = (value: string | null) => {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
+  return `${value.slice(8, 10)}/${value.slice(5, 7)}/${value.slice(0, 4)}`;
+};
+
+const formatBirthDateForApi = (value: string) => {
+  const match = BIRTH_DATE_PATTERN.exec(value);
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : null;
 };
 
 const isValidBirthDate = (value: string) => {
@@ -81,8 +80,8 @@ const isValidBirthDate = (value: string) => {
   return isRealDate && year >= 1900 && date <= new Date();
 };
 
-const parseGender = (value?: string): AccountGender | '' =>
-  value === 'MALE' || value === 'FEMALE' ? value : '';
+const parseGender = (value?: AccountGender | null): AccountGender | '' =>
+  value === 'MALE' || value === 'FEMALE' || value === 'OTHER' ? value : '';
 
 type FieldProps = {
   label: string;
@@ -113,29 +112,31 @@ export default function PersonalInfoScreen({ onPressBack }: PersonalInfoScreenPr
   const insets = useSafeAreaInsets();
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [lastName, setLastName] = useState('');
-  const [firstName, setFirstName] = useState('');
-  const [birthDate, setBirthDate] = useState('');
+  const [nationalId, setNationalId] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
   const [gender, setGender] = useState<AccountGender | ''>('');
-  const [email, setEmail] = useState('');
+  const [address, setAddress] = useState('');
   const [errors, setErrors] = useState<Partial<Record<string, string>>>({});
   const [isGenderSheetOpen, setIsGenderSheetOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [requestError, setRequestError] = useState('');
+  const [requestSuccess, setRequestSuccess] = useState('');
 
   useEffect(() => {
     let isActive = true;
-    getProfiles()
+    getPersonalInfo()
       .then((data) => {
         if (!isActive) return;
-        const current: AccountProfile | undefined = data.find((item) => item.isSelf) ?? data[0];
-        if (!current) return;
-        const names = splitFullName(current.fullName);
-        setProfile(current);
-        setLastName(names.lastName.toUpperCase());
-        setFirstName(names.firstName.toUpperCase());
-        setBirthDate(BIRTH_DATE_PATTERN.test(current.birthDate ?? '') ? (current.birthDate ?? '') : '');
-        setGender(parseGender(current.gender));
-        setEmail(current.email ?? '');
+        setProfile(data);
+        setNationalId(data.patientProfile.nationalId ?? '');
+        setDateOfBirth(formatBirthDateForInput(data.patientProfile.dateOfBirth));
+        setGender(parseGender(data.patientProfile.gender));
+        setAddress(data.patientProfile.address ?? '');
+      })
+      .catch((error: unknown) => {
+        if (isActive) {
+          setRequestError(getApiErrorMessage(error, 'Không thể tải thông tin cá nhân.'));
+        }
       })
       .finally(() => {
         if (isActive) setIsLoading(false);
@@ -149,31 +150,37 @@ export default function PersonalInfoScreen({ onPressBack }: PersonalInfoScreenPr
 
   const validate = () => {
     const nextErrors: Partial<Record<string, string>> = {};
-    if (!lastName.trim()) nextErrors.lastName = 'Vui lòng nhập họ và tên lót';
-    if (!firstName.trim()) nextErrors.firstName = 'Vui lòng nhập tên';
-    if (!isValidBirthDate(birthDate)) nextErrors.birthDate = 'Ngày sinh không hợp lệ';
-    if (!gender) nextErrors.gender = 'Chọn giới tính';
-    if (email.trim() && !EMAIL_PATTERN.test(email.trim())) nextErrors.email = 'Email không hợp lệ';
+    if (nationalId.trim() && !/^\d{12}$/.test(nationalId.trim())) {
+      nextErrors.nationalId = 'Số căn cước phải gồm đúng 12 chữ số';
+    }
+    if (dateOfBirth && !isValidBirthDate(dateOfBirth)) {
+      nextErrors.dateOfBirth = 'Ngày sinh không hợp lệ';
+    }
+    if (address.length > 1000) nextErrors.address = 'Địa chỉ tối đa 1000 ký tự';
     setErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   };
 
   const handleSubmit = async () => {
-    if (isSubmitting || !validate() || !gender) return;
+    if (isSubmitting || !validate()) return;
     try {
       setIsSubmitting(true);
-      await updatePersonalInfo({
-        lastName: lastName.trim(),
-        firstName: firstName.trim(),
-        birthDate,
-        gender,
-        email: email.trim(),
+      setRequestError('');
+      setRequestSuccess('');
+      const updatedProfile = await updatePersonalInfo({
+        nationalId: nationalId.trim() || null,
+        dateOfBirth: dateOfBirth ? formatBirthDateForApi(dateOfBirth) : null,
+        gender: gender || null,
+        address: address.trim() || null,
       });
-      Alert.alert('Thành công', 'Thông tin cá nhân đã được cập nhật.', [
-        { text: 'OK', onPress: () => onPressBack?.() },
-      ]);
-    } catch {
-      Alert.alert('Không thể cập nhật', 'Vui lòng thử lại sau.');
+      setProfile((current) =>
+        current ? { ...current, patientProfile: updatedProfile } : current,
+      );
+      setRequestSuccess('Thông tin cá nhân đã được cập nhật.');
+    } catch (error: unknown) {
+      setRequestError(
+        getApiErrorMessage(error, 'Không thể cập nhật thông tin cá nhân.'),
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -183,7 +190,10 @@ export default function PersonalInfoScreen({ onPressBack }: PersonalInfoScreenPr
     key: string,
     value: string,
     onChangeText: (text: string) => void,
-    props: Pick<TextInputProps, 'placeholder' | 'keyboardType' | 'autoCapitalize'>,
+    props: Pick<
+      TextInputProps,
+      'placeholder' | 'keyboardType' | 'autoCapitalize' | 'maxLength'
+    >,
     adornment?: ReactNode,
   ) => (
     <View style={[styles.inputBox, !!errors[key] && styles.inputBoxError]}>
@@ -214,7 +224,9 @@ export default function PersonalInfoScreen({ onPressBack }: PersonalInfoScreenPr
     if (!profile) {
       return (
         <View style={styles.centered}>
-          <Text style={styles.emptyText}>Chưa có hồ sơ khám bệnh.</Text>
+          <Text style={styles.emptyText}>
+            {requestError || 'Chưa có hồ sơ khám bệnh.'}
+          </Text>
         </View>
       );
     }
@@ -224,6 +236,9 @@ export default function PersonalInfoScreen({ onPressBack }: PersonalInfoScreenPr
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
+        {!!requestError && <Text style={styles.errorText}>{requestError}</Text>}
+        {!!requestSuccess && <Text style={styles.successText}>{requestSuccess}</Text>}
+
         <View style={styles.sectionHeader}>
           <View style={styles.sectionBar} />
           <Text style={styles.sectionTitle}>Thông tin tài khoản</Text>
@@ -234,30 +249,43 @@ export default function PersonalInfoScreen({ onPressBack }: PersonalInfoScreenPr
           labelAdornment={<LockIcon size={14} color={COLORS.ICON_MUTED} />}
         >
           <View style={[styles.inputBox, styles.inputBoxLocked]}>
-            <Text style={styles.lockedText}>{maskPhone(profile.phone)}</Text>
+            <Text style={styles.lockedText}>
+              {profile.phone ? maskPhone(profile.phone) : 'Chưa cập nhật'}
+            </Text>
           </View>
         </Field>
 
-        <Field label="Họ và tên lót" error={errors.lastName}>
-          {renderInput('lastName', lastName, (text) => setLastName(text.toUpperCase()), {
-            placeholder: 'Họ và tên lót',
-            autoCapitalize: 'characters',
-          })}
+        <Field label="Họ và tên">
+          <View style={[styles.inputBox, styles.inputBoxLocked]}>
+            <Text style={styles.lockedText}>{profile.name}</Text>
+          </View>
         </Field>
 
-        <Field label="Tên" error={errors.firstName}>
-          {renderInput('firstName', firstName, (text) => setFirstName(text.toUpperCase()), {
-            placeholder: 'Tên',
-            autoCapitalize: 'characters',
-          })}
+        <Field label="Email">
+          <View style={[styles.inputBox, styles.inputBoxLocked]}>
+            <Text style={styles.lockedText}>{profile.email ?? 'Chưa cập nhật'}</Text>
+          </View>
+        </Field>
+
+        <Field label="CCCD / số định danh" error={errors.nationalId}>
+          {renderInput(
+            'nationalId',
+            nationalId,
+            setNationalId,
+            {
+              placeholder: 'Nhập 12 chữ số',
+              keyboardType: 'number-pad',
+              maxLength: 12,
+            },
+          )}
         </Field>
 
         <View style={styles.row}>
-          <Field label="Ngày sinh" error={errors.birthDate} style={styles.flex}>
+          <Field label="Ngày sinh" error={errors.dateOfBirth} style={styles.flex}>
             {renderInput(
-              'birthDate',
-              birthDate,
-              (text) => setBirthDate(formatBirthDateInput(text)),
+              'dateOfBirth',
+              dateOfBirth,
+              (text) => setDateOfBirth(formatBirthDateInput(text)),
               { placeholder: 'DD/MM/YYYY', keyboardType: 'number-pad' },
               <CalendarIcon size={18} color={COLORS.PRIMARY_LIGHT} />,
             )}
@@ -277,11 +305,11 @@ export default function PersonalInfoScreen({ onPressBack }: PersonalInfoScreenPr
           </Field>
         </View>
 
-        <Field label="Email" error={errors.email}>
-          {renderInput('email', email, setEmail, {
-            placeholder: 'Email...',
-            keyboardType: 'email-address',
-            autoCapitalize: 'none',
+        <Field label="Địa chỉ" error={errors.address}>
+          {renderInput('address', address, setAddress, {
+            placeholder: 'Nhập địa chỉ',
+            autoCapitalize: 'sentences',
+            maxLength: 1000,
           })}
         </Field>
       </ScrollView>
@@ -305,11 +333,13 @@ export default function PersonalInfoScreen({ onPressBack }: PersonalInfoScreenPr
             </View>
             <View style={styles.flex}>
               <Text style={styles.summaryName} numberOfLines={1}>
-                {profile.fullName.toUpperCase()}
+                {profile.name.toUpperCase()}
               </Text>
               <View style={styles.phoneChip}>
                 <PhoneIcon size={12} color={COLORS.PRIMARY_LIGHT} />
-                <Text style={styles.phoneChipText}>{maskPhone(profile.phone)}</Text>
+                <Text style={styles.phoneChipText}>
+                  {profile.phone ? maskPhone(profile.phone) : 'Chưa cập nhật'}
+                </Text>
               </View>
             </View>
           </View>
@@ -451,6 +481,7 @@ const styles = StyleSheet.create({
   selectText: { lineHeight: 50 },
   placeholderText: { color: COLORS.PLACEHOLDER },
   errorText: { marginTop: 4, fontFamily: FONTS.REGULAR, fontSize: 12, color: COLORS.DANGER },
+  successText: { marginBottom: 12, fontFamily: FONTS.SEMI_BOLD, fontSize: 12, color: '#2EAD6B' },
   row: { flexDirection: 'row', gap: 12 },
   footer: {
     paddingHorizontal: 16,
