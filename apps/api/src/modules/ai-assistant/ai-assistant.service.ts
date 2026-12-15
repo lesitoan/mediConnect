@@ -41,7 +41,7 @@ export class AiAssistantService {
       return count <= tonumber(ARGV[1]) and 1 or 0
     `,
       [`ai:rate:${ipKey}`],
-      ['12'],
+      ['200'],
     );
     if (allowed !== 1)
       throw new HttpException(

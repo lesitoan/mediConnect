@@ -183,6 +183,10 @@ export function DiagnosticResultsView() {
                     {order.serviceCode} ·{" "}
                     {DIAGNOSTIC_CATEGORY_LABELS[order.category]}
                   </p>
+                  <p className="mt-1 text-caption text-muted">
+                    Phòng thực hiện: {order.performingRoomName}{" "}
+                    {order.performingRoom}
+                  </p>
                 </TableCell>
                 <TableCell className="text-caption text-muted">
                   {formatDiagnosticTime(order.completedAt ?? order.orderedAt)}
@@ -311,7 +315,7 @@ export function DiagnosticResultsView() {
                       source: order.source ?? "CLS",
                       returnedAt: order.completedAt ?? order.orderedAt,
                       recordedBy: order.recordedBy ?? "",
-                       images: order.images.map((image) => ({
+                      images: order.images.map((image) => ({
                         ...image,
                         mimeType: image.mimeType ?? "image/jpeg",
                         uploadedAt: image.uploadedAt ?? "",

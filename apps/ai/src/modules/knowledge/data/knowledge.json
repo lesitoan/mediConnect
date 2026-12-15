@@ -27,6 +27,166 @@
   {
     "id": "fees-contact",
     "title": "Viện phí, địa chỉ và thông tin liên hệ",
-    "content": "Kho kiến thức hiện chưa có bảng giá, địa chỉ, số điện thoại hoặc giờ mở cửa chính thức của cơ sở. Trợ lý cần nói rõ khi chưa có thông tin này, không tự tạo thông tin. Lịch trống của bác sĩ có thể được tra cứu riêng theo ngày."
+    "content": "Kho hướng dẫn chưa có bảng giá đầy đủ hoặc địa chỉ đã xác minh của từng cơ sở. Khi cần biết phí của dịch vụ cụ thể hoặc đường đến nơi khám, hãy kiểm tra thông tin trên phiếu hẹn hoặc hỏi bộ phận tiếp nhận. Giờ hoạt động và tổng đài ghi trên cổng được nêu ở các mục hướng dẫn riêng."
+  },
+  {
+    "id": "doctor-name-match",
+    "title": "Chỉ nhớ một phần tên bác sĩ thì tìm thế nào?",
+    "content": "Bạn có thể nhập phần tên còn nhớ, ví dụ “Có bác sĩ nào tên Minh ở khoa Nhi?”. Nếu kết quả có nhiều người, hãy đối chiếu họ tên đầy đủ và chuyên khoa trước khi chọn. Ở lượt hỏi tiếp theo, dùng tên đầy đủ để tra lịch của đúng người."
+  },
+  {
+    "id": "specialty-choice",
+    "title": "Chưa biết tên chuyên khoa thì xem ở đâu?",
+    "content": "Mở mục Chuyên khoa trên cổng bệnh nhân để đọc mô tả, hoặc hỏi “Phòng khám có những chuyên khoa nào?”. Khi đã chọn được khoa, bạn có thể hỏi danh sách bác sĩ của khoa đó. Nếu cần xác định nên khám khoa nào cho một triệu chứng, hãy hỏi nhân viên y tế."
+  },
+  {
+    "id": "doctor-profile",
+    "title": "Có thể xem thông tin nào về bác sĩ?",
+    "content": "Khi tìm theo tên, bạn có thể xem họ tên, chuyên khoa, phòng khám và phần giới thiệu hoặc trình độ nếu hồ sơ bác sĩ có cung cấp. Muốn biết bác sĩ còn nhận khám vào ngày nào, hãy hỏi thêm ngày hoặc khoảng ngày cần tra."
+  },
+  {
+    "id": "availability-period",
+    "title": "Cách tìm giờ khám buổi sáng, chiều hoặc tối",
+    "content": "Nêu tên bác sĩ hoặc chuyên khoa, ngày khám và buổi mong muốn. Ví dụ “Chiều mai khoa Nhi còn giờ nào?”. Nếu buổi đó hết chỗ, bạn có thể bỏ điều kiện về buổi để xem các giờ còn lại trong ngày."
+  },
+  {
+    "id": "availability-range",
+    "title": "Có thể tìm lịch trống trong nhiều ngày không?",
+    "content": "Có thể hỏi lịch theo khoảng tối đa 31 ngày, tính cả ngày đầu và ngày cuối. Ví dụ “Khoa Nhi còn giờ nào từ ngày 10 đến ngày 15 tháng này?”. Nếu muốn xem một khoảng dài hơn, hãy chia thành các đợt ngắn."
+  },
+  {
+    "id": "availability-date",
+    "title": "Hỏi lịch ngày mai, cuối tuần hoặc một ngày cụ thể",
+    "content": "Ngày và giờ khám được hiểu theo giờ Việt Nam. Nếu câu hỏi như “cuối tuần còn chỗ không?” chưa rõ ngày hoặc chuyên khoa, hãy ghi ngày tháng cụ thể cùng tên bác sĩ hoặc khoa. Cách này cũng hữu ích khi bạn đang ở múi giờ khác."
+  },
+  {
+    "id": "availability-empty",
+    "title": "Không tìm thấy khung giờ trống thì làm gì?",
+    "content": "Kết quả trống có nghĩa là tại thời điểm tra cứu chưa có giờ nào khớp các điều kiện đã chọn. Thử lần lượt bỏ bộ lọc theo buổi, chọn ngày khác, hoặc tìm theo chuyên khoa để xem lịch của các bác sĩ khác trong khoa đó."
+  },
+  {
+    "id": "availability-limit",
+    "title": "Vì sao danh sách kết quả chỉ hiện 20 bác sĩ hoặc khung giờ?",
+    "content": "Khi có nhiều kết quả, chatbot hiển thị tối đa 20 bác sĩ hoặc 20 khung giờ đầu. Hãy thêm tên bác sĩ, chuyên khoa, ngày hoặc buổi khám để thu hẹp danh sách đến kết quả bạn cần."
+  },
+  {
+    "id": "availability-hold",
+    "title": "Hỏi lịch trên chatbot có giữ chỗ cho tôi không?",
+    "content": "Một giờ khám xuất hiện trong câu trả lời chỉ cho biết giờ đó còn trống lúc tra cứu. Để giữ chỗ, hãy vào Đặt lịch khám trên cổng bệnh nhân, chọn giờ và hoàn tất xác nhận. Nếu giờ vừa hết, hãy chọn một giờ còn trống khác."
+  },
+  {
+    "id": "chat-followup",
+    "title": "Hỏi tiếp về cùng bác sĩ hoặc chuyển sang khoa khác",
+    "content": "Trong cùng cuộc trò chuyện, bạn có thể hỏi tiếp “Thế còn chiều mai?” sau khi đã nêu bác sĩ hoặc khoa. Khi thay đổi nhu cầu, hãy nói rõ điều kiện mới, ví dụ “Chuyển sang khoa Nhi, vẫn xem chiều mai”. Nếu kết quả lệch ý, nhắc lại tên và ngày trong một câu."
+  },
+  {
+    "id": "chat-clarification",
+    "title": "Trợ lý hỏi lại thông tin thì tôi nên trả lời gì?",
+    "content": "Nếu trợ lý hỏi ngày khám, tên khoa hoặc yêu cầu chọn giữa vài bác sĩ, hãy cung cấp đúng phần còn thiếu. Ví dụ “Bác sĩ Nguyễn Văn Minh, ngày 12 tháng 5”. Bạn có thể bắt đầu bằng danh sách chuyên khoa nếu chưa có tên cụ thể."
+  },
+  {
+    "id": "chat-busy",
+    "title": "Chat báo gửi quá nhiều câu hỏi hoặc câu trước đang xử lý",
+    "content": "Nếu câu trước còn đang xử lý, hãy đợi phản hồi rồi gửi tiếp. Nếu thông báo yêu cầu thử lại sau một phút, hãy chờ hết thời gian đó. Để giảm số lượt trao đổi, có thể gộp chuyên khoa, ngày và buổi khám vào cùng một câu."
+  },
+  {
+    "id": "chat-lookup-failed",
+    "title": "Thông báo không thể tra cứu dữ liệu hiện tại nghĩa là gì?",
+    "content": "Thông báo lỗi kết nối cho biết trợ lý chưa kiểm tra được dữ liệu. Bạn có thể thử lại sau hoặc mở mục Đặt lịch khám để xem các giờ đang hiển thị. Chỉ khi hệ thống tra cứu thành công mới có thể kết luận còn hay hết chỗ."
+  },
+  {
+    "id": "booking-start",
+    "title": "Làm thế nào để đặt lịch khám trên cổng bệnh nhân?",
+    "content": "Vào Đặt lịch khám, chọn chuyên khoa, bác sĩ, ngày và một khung giờ còn chỗ. Đăng nhập hoặc xác thực theo yêu cầu trên màn hình. Kiểm tra thông tin người khám và giờ đã chọn rồi gửi yêu cầu đặt lịch."
+  },
+  {
+    "id": "booking-confirmed",
+    "title": "Làm sao biết đã đặt lịch thành công?",
+    "content": "Chờ thông báo đặt lịch thành công rồi mở Lịch sử & Lịch hẹn để đối chiếu bác sĩ, chuyên khoa, ngày giờ và trạng thái. Nếu vừa gửi yêu cầu nhưng bị mất kết nối, kiểm tra danh sách lịch của tài khoản trước khi gửi lại."
+  },
+  {
+    "id": "booking-reference",
+    "title": "Tìm mã lịch hẹn hoặc mã QR để làm thủ tục ở đâu?",
+    "content": "Mở Lịch sử & Lịch hẹn bằng tài khoản đã đặt, chọn đúng lượt khám và xem mã lịch hẹn hoặc mã QR nếu có. Khi đến quầy tiếp nhận, xuất trình thông tin lịch cho nhân viên đối chiếu. Nếu chưa tìm thấy mã, nhờ lễ tân kiểm tra lịch."
+  },
+  {
+    "id": "booking-reschedule",
+    "title": "Tôi muốn đổi ngày hoặc giờ hẹn trên cổng bệnh nhân",
+    "content": "Mở Lịch sử & Lịch hẹn, chọn lịch sắp tới cần đổi và chọn thao tác đổi lịch nếu còn đủ điều kiện. Chọn giờ mới còn trống, kiểm tra ngày giờ trước khi xác nhận và xem lại lịch đã cập nhật. Mỗi lịch được đổi tối đa hai lần."
+  },
+  {
+    "id": "booking-cancel",
+    "title": "Làm cách nào để hủy lịch đã đặt?",
+    "content": "Trong Lịch sử & Lịch hẹn, mở đúng lịch cần hủy. Đối chiếu bác sĩ, ngày giờ rồi xác nhận hủy trên cổng nếu thao tác còn khả dụng. Kiểm tra trạng thái sau khi xác nhận. Gửi tin nhắn cho chatbot không làm thay đổi lịch của bạn."
+  },
+  {
+    "id": "booking-deadline",
+    "title": "Phải đổi hoặc hủy trước bao lâu? Vì sao không thấy nút đổi lịch?",
+    "content": "Theo hướng dẫn trên cổng bệnh nhân, yêu cầu đổi hoặc hủy cần gửi trước giờ khám ít nhất 2 giờ. Mỗi lịch được đổi tối đa 2 lần. Nếu đã sát giờ, lịch có nhiều phiên khám hoặc cổng không cho thao tác, liên hệ lễ tân và cung cấp mã lịch hẹn để được hướng dẫn."
+  },
+  {
+    "id": "booking-history",
+    "title": "Xem lịch khám sắp tới và các lịch đã qua ở đâu?",
+    "content": "Đăng nhập tài khoản đã dùng để đặt rồi vào Lịch sử & Lịch hẹn. Chọn Lịch khám sắp tới để chuẩn bị cho lượt kế tiếp hoặc Lịch sử lịch hẹn để tìm lại lượt đã qua. Đối chiếu ngày khám và bác sĩ nếu có nhiều lịch gần nhau."
+  },
+  {
+    "id": "account-required",
+    "title": "Có cần tạo tài khoản khi chỉ muốn hỏi thông tin?",
+    "content": "Bạn có thể tra cứu bác sĩ, chuyên khoa và giờ còn trống ngay trong chatbot khi chưa đăng nhập. Khi muốn đặt lịch, quản lý lịch cá nhân hoặc xem hồ sơ của mình, hãy dùng tài khoản bệnh nhân trên cổng."
+  },
+  {
+    "id": "account-recovery",
+    "title": "Quên mật khẩu đăng nhập thì làm thế nào?",
+    "content": "Tại màn hình đăng nhập, chọn Quên mật khẩu. Nhập số điện thoại hoặc email đã đăng ký, làm theo bước xác thực bằng mã OTP rồi đặt mật khẩu mới. Mã OTP chỉ nhập vào màn hình xác thực của hệ thống."
+  },
+  {
+    "id": "account-security",
+    "title": "Có cần gửi mật khẩu hoặc mã OTP cho chatbot không?",
+    "content": "Tra cứu bác sĩ và khung giờ chỉ cần điều kiện tìm kiếm như tên khoa, bác sĩ và ngày khám. Hãy giữ riêng mật khẩu và mã xác thực OTP. Khi cổng yêu cầu đăng nhập hoặc xác minh, nhập thông tin tại màn hình dành cho tài khoản."
+  },
+  {
+    "id": "visit-walk-in",
+    "title": "Chưa đặt lịch trước có thể đến quầy tiếp nhận không?",
+    "content": "Nếu đến khám trực tiếp khi chưa có lịch hẹn, hãy báo với lễ tân để được tiếp nhận theo diện vãng lai. Nhân viên sẽ kiểm tra hồ sơ, hướng dẫn thủ tục và thông tin về lượt khám theo tình hình tại quầy."
+  },
+  {
+    "id": "visit-queue",
+    "title": "Sau khi check-in thì chờ ở đâu và biết khi nào đến lượt?",
+    "content": "Sau khi nhân viên xác nhận check-in, hãy đến khu vực chờ được hướng dẫn và theo dõi tên hoặc số thứ tự. Nếu không nghe rõ khi được gọi hoặc chưa biết phòng khám, đưa mã lịch hẹn cho nhân viên tiếp nhận để kiểm tra."
+  },
+  {
+    "id": "visit-late",
+    "title": "Đến trễ giờ hẹn hoặc lỡ lượt khám phải làm gì?",
+    "content": "Khi biết sẽ đến muộn, kiểm tra giờ trên phiếu hẹn và liên hệ lễ tân. Nếu đã đến cơ sở, cung cấp mã lịch hẹn để nhân viên kiểm tra trạng thái và hướng dẫn tiếp nhận hoặc đặt lịch mới. Chatbot không thể khôi phục lượt đã bị bỏ qua."
+  },
+  {
+    "id": "visit-hours",
+    "title": "Phòng khám mở cửa và nghỉ trưa lúc mấy giờ?",
+    "content": "Theo trang Hướng dẫn của cổng bệnh nhân, giờ làm việc được công bố từ thứ Hai đến Chủ nhật, 08:00–12:00 và 13:00–18:00. Để biết một bác sĩ có nhận khám trong buổi cụ thể, hãy tra lịch theo ngày. Khi đã có phiếu hẹn, làm theo giờ ghi trên phiếu."
+  },
+  {
+    "id": "visit-contact",
+    "title": "Số điện thoại tổng đài phòng khám là bao nhiêu? Liên hệ lễ tân bằng cách nào?",
+    "content": "Trang Hướng dẫn của cổng bệnh nhân ghi tổng đài 1900 986 868 để xác nhận giờ hoạt động hoặc hỏi về thay đổi trước khi đến. Khi cần kiểm tra một lịch hẹn, chuẩn bị sẵn mã lịch và ngày khám để nhân viên dễ đối chiếu."
+  },
+  {
+    "id": "records-after-visit",
+    "title": "Xem hồ sơ bệnh án hoặc kết quả ở đâu sau khi khám?",
+    "content": "Đăng nhập cổng bệnh nhân và mở Hồ sơ sức khỏe để xem thông tin đã được cập nhật. Trong lịch sử lịch hẹn, nếu lượt khám có mục Hồ sơ bệnh án, bạn cũng có thể mở hồ sơ từ đó. Nếu chưa thấy kết quả, kiểm tra đúng lượt khám và liên hệ cơ sở để hỏi tiến độ cập nhật."
+  },
+  {
+    "id": "records-allergies",
+    "title": "Tôi bổ sung thông tin dị ứng ở đâu?",
+    "content": "Trong phần hồ sơ của tài khoản bệnh nhân, tìm Tiền sử dị ứng, chọn Thêm dị ứng mới rồi lưu thông tin theo biểu mẫu. Khi đi khám, báo lại các dị ứng đã ghi nhận cho bác sĩ. Tin nhắn gửi trong chatbot không cập nhật hồ sơ."
+  },
+  {
+    "id": "visit-review",
+    "title": "Đánh giá bác sĩ và chất lượng dịch vụ sau buổi khám ở đâu?",
+    "content": "Vào Lịch sử & Lịch hẹn, tìm lượt khám đã hoàn thành rồi chọn Đánh giá dịch vụ. Biểu mẫu có phần đánh giá bác sĩ phụ trách và các tiêu chí chất lượng dịch vụ. Kiểm tra nội dung trước khi gửi; lịch đã có đánh giá hiển thị Đã đánh giá."
+  },
+  {
+    "id": "assistant-clinical-boundary",
+    "title": "Chatbot có đọc kết quả xét nghiệm, chẩn đoán hoặc tư vấn thuốc không?",
+    "content": "Trợ lý hướng dẫn sử dụng cổng, tìm bác sĩ và tra giờ khám. Để được giải thích kết quả, chẩn đoán hoặc hướng dẫn dùng thuốc cho trường hợp cá nhân, hãy trao đổi với bác sĩ phụ trách. Bạn có thể dùng chatbot để tìm lịch khám phù hợp."
   }
 ]

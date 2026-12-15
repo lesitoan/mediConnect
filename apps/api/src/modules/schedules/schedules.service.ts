@@ -1326,6 +1326,24 @@ export class SchedulesService {
       throw new ConflictException(
         'Only pending leave requests can be approved',
       );
+    if (input.replacementDoctorId && request.endsAt) {
+      const from = clinicDateStart(this.clinicDateString(request.startsAt));
+      const until = new Date(
+        clinicDateStart(this.clinicDateString(request.endsAt)).getTime() +
+          86400000,
+      );
+      const todayStart = clinicDateStart(
+        this.clinicDateString(getCurrentTime()),
+      );
+      const autoFrom = from > todayStart ? from : todayStart;
+      if (until > autoFrom) {
+        await this.ensureDefaultDoctorSlots(
+          autoFrom,
+          until,
+          input.replacementDoctorId,
+        );
+      }
+    }
 
     return this.repository.transaction(async (client) => {
       const current = await this.repository.findLeaveRequest(id, client);

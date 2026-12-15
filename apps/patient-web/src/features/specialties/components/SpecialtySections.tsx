@@ -1,26 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { openAiChat } from "@/components/layout/aiChat";
 import {
   ArrowRight,
   Bot,
   CalendarCheck,
   ChevronDown,
-  Clock,
   FileText,
-  FlaskConical,
   Headset,
   MapPin,
   Plus,
+  Search,
   Send,
   ShieldCheck,
   Sparkles,
   Stethoscope,
   Users,
-  Check,
-  Activity,
 } from "@/components/layout/icons";
 import { sendChat } from "@/features/ai-assistant/services/chatsService";
 import { norm } from "../data";
@@ -28,42 +25,76 @@ import type { PublicSpecialty } from "../services/specialtiesService";
 
 /* ---------- Hero ---------- */
 
+export type DirectoryMode = "SPECIALTIES" | "DOCTORS";
+
 export function Hero({
   onList,
   onAi,
+  directoryMode,
   specialtyCount,
   doctorCount,
 }: {
-  onList: () => void;
+  onList: (mode: DirectoryMode) => void;
   onAi: () => void;
+  directoryMode: DirectoryMode;
   specialtyCount: number | null;
   doctorCount: number | null;
 }) {
+  const listMenuRef = useRef<HTMLDetailsElement>(null);
+
+  const selectDirectoryMode = (mode: DirectoryMode) => {
+    if (listMenuRef.current) listMenuRef.current.open = false;
+    onList(mode);
+  };
+
   return (
-    <div className="grid items-center gap-8 py-10 lg:grid-cols-[1.15fr_1fr] lg:py-14">
+    <div className="grid items-center gap-6 py-8 lg:grid-cols-[1.2fr_1fr] lg:gap-10 lg:py-10">
       <div>
         <span className="inline-flex items-center gap-2 rounded-full border border-blue-100 bg-white/80 px-3.5 py-1.5 text-[10px] font-bold uppercase text-[#0A5A84]">
           <span className="h-1.5 w-1.5 rounded-full bg-[#2B6CB0]" />
-          Hệ thống y khoa đa chuyên khoa toàn diện
+          Danh sách đang tiếp nhận
         </span>
-        <h1 className="mt-5 text-4xl font-extrabold leading-[1.15] text-slate-900 md:text-5xl">
-          Khám Phá Hệ Thống
-          <br />
-          <span className="text-[#0A5A84]">Chuyên Khoa Y Tế MediConnect</span>
+        <h1 className="patient-page-title mt-4 max-w-2xl">
+          Khám phá chuyên khoa
         </h1>
-        <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-slate-600">
-          Tra cứu danh sách chuyên khoa và bác sĩ đang hoạt động để tìm dịch vụ phù hợp với nhu cầu
-          khám của bạn.
+        <p className="patient-page-description max-w-xl">
+          Tìm chuyên khoa hoặc bác sĩ, xem thông tin cơ bản và chọn lịch khám
+          phù hợp.
         </p>
         <div className="mt-7 flex flex-wrap gap-3">
-          <button
-            type="button"
-            onClick={onList}
-            className="inline-flex items-center gap-2 rounded-full bg-[#0A5A84] px-6 py-3.5 text-sm font-bold text-white shadow transition hover:bg-[#08486B]"
-          >
-            Xem danh sách chuyên khoa
-            <ChevronDown className="h-4 w-4" />
-          </button>
+          <details ref={listMenuRef} className="relative">
+            <summary className="inline-flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-full bg-[#0A5A84] px-6 py-3.5 text-sm font-bold text-white shadow transition hover:bg-[#08486B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A5A84]">
+              Xem danh sách{" "}
+              {directoryMode === "SPECIALTIES" ? "chuyên khoa" : "bác sĩ"}
+              <ChevronDown className="h-4 w-4" />
+            </summary>
+            <div className="absolute left-0 top-full z-30 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-blue-100 bg-white p-2 shadow-xl">
+              <button
+                type="button"
+                onClick={() => selectDirectoryMode("SPECIALTIES")}
+                className="flex w-full items-center justify-between rounded-lg px-4 py-3 text-left text-sm font-semibold text-slate-700 transition hover:bg-blue-50 hover:text-[#174A8F]"
+              >
+                Xem chuyên khoa
+                {directoryMode === "SPECIALTIES" && (
+                  <span className="text-xs font-medium text-[#2B6CB0]">
+                    Đang chọn
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => selectDirectoryMode("DOCTORS")}
+                className="flex w-full items-center justify-between rounded-lg px-4 py-3 text-left text-sm font-semibold text-slate-700 transition hover:bg-blue-50 hover:text-[#174A8F]"
+              >
+                Xem danh sách bác sĩ
+                {directoryMode === "DOCTORS" && (
+                  <span className="text-xs font-medium text-[#2B6CB0]">
+                    Đang chọn
+                  </span>
+                )}
+              </button>
+            </div>
+          </details>
           <button
             type="button"
             onClick={onAi}
@@ -75,49 +106,24 @@ export function Hero({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
         <div className="patient-content-card rounded-2xl bg-white p-5">
           <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-100 text-[#0A5A84]">
             <Plus className="h-5 w-5" />
           </span>
-          <p className="mt-3 text-4xl font-extrabold text-[#0A5A84]">
-            {specialtyCount ?? "..."}
+          <p className="mt-3 text-2xl font-extrabold text-[#0A5A84] sm:text-3xl">
+            {specialtyCount ?? "—"}
           </p>
           <p className="mt-1 text-sm font-extrabold text-slate-900">Chuyên khoa</p>
-          <p className="mt-1 text-[11px] leading-snug text-slate-500">
-            Danh sách chuyên khoa hiện có trên hệ thống.
-          </p>
         </div>
         <div className="patient-content-card rounded-2xl bg-white p-5">
           <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-100 text-[#0A5A84]">
             <Users className="h-5 w-5" />
           </span>
-          <p className="mt-3 text-4xl font-extrabold text-[#0A5A84]">
-            {doctorCount ?? "..."}
+          <p className="mt-3 text-2xl font-extrabold text-[#0A5A84] sm:text-3xl">
+            {doctorCount ?? "—"}
           </p>
           <p className="mt-1 text-sm font-extrabold text-slate-900">Bác sĩ đang hoạt động</p>
-          <p className="mt-1 text-[11px] leading-snug text-slate-500">
-            Có thể chọn bác sĩ khi đặt lịch khám.
-          </p>
-        </div>
-        <div className="col-span-2 flex items-center justify-between gap-4 rounded-2xl bg-[#0A5A84] p-5 text-white shadow-[0_6px_24px_rgba(10,90,132,0.2)]">
-          <div className="flex items-start gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/15">
-              <Activity className="h-5 w-5" />
-            </span>
-            <div className="leading-tight">
-              <p className="text-lg font-extrabold">Thông tin được cập nhật từ hệ thống</p>
-              <p className="mt-1 text-[11px] text-white/75">
-                Danh sách chuyên khoa và bác sĩ đang hoạt động được tải trực tiếp từ MediConnect.
-              </p>
-            </div>
-          </div>
-          <div className="shrink-0 text-right">
-            <p className="text-3xl font-extrabold text-sky-200">
-              {specialtyCount ?? "..."}
-            </p>
-            <p className="text-[9px] font-bold uppercase text-white/75">Chuyên khoa</p>
-          </div>
         </div>
       </div>
     </div>
@@ -157,9 +163,15 @@ export function AiSymptomBanner({
 }: {
   specialties: PublicSpecialty[];
 }) {
+  const examples = [
+    "Đau khớp gối khi đi lại",
+    "Mắt mờ khi đọc chữ",
+    "Đau họng kéo dài",
+  ];
   const [text, setText] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [aiAnswer, setAiAnswer] = useState<string | null>(null);
+  const [aiUnavailable, setAiUnavailable] = useState(false);
   const [matchedSpecialties, setMatchedSpecialties] = useState<
     PublicSpecialty[] | null
   >(null);
@@ -171,6 +183,7 @@ export function AiSymptomBanner({
 
     setIsSubmitting(true);
     setAiAnswer(null);
+    setAiUnavailable(false);
     setMatchedSpecialties(null);
 
     const controller = new AbortController();
@@ -188,6 +201,7 @@ export function AiSymptomBanner({
       );
       setMatchedSpecialties(matchedFromReply);
     } catch {
+      setAiUnavailable(true);
       setMatchedSpecialties(matchLiveSpecialties(trimmed, specialties));
     } finally {
       clearTimeout(timeout);
@@ -198,7 +212,7 @@ export function AiSymptomBanner({
   return (
     <section
       id="ai"
-      className="scroll-mt-32 overflow-hidden rounded-3xl bg-gradient-to-br from-[#0A5A84] via-[#1F6A9C] to-[#2B6CB0] p-6 text-white shadow-lg md:p-10"
+      className="scroll-mt-32 overflow-hidden rounded-3xl bg-gradient-to-br from-[#0A5A84] via-[#1F6A9C] to-[#2B6CB0] p-5 text-white shadow-lg sm:p-6 md:p-8"
     >
       <div className="grid items-center gap-8 lg:grid-cols-[1.4fr_1fr]">
         <div>
@@ -206,14 +220,12 @@ export function AiSymptomBanner({
             <Sparkles className="h-3.5 w-3.5" />
             Trợ lý y tế thông minh MediCare AI
           </span>
-          <h2 className="mt-4 text-3xl font-extrabold leading-tight">
+          <h2 className="mt-4 text-2xl font-extrabold leading-tight sm:text-3xl">
             Chưa Biết Nên Khám Chuyên Khoa Nào?
           </h2>
-          <p className="mt-3 max-w-xl text-sm leading-relaxed text-white/85">
-            Mô tả triệu chứng hiện tại của bạn (VD: tức ngực sau gắng sức, đau
-            âm ỉ mạn sườn phải, đau đầu chóng mặt kéo dài...). Trợ lý MediCare
-            AI sẽ gợi ý chuyên khoa đang hoạt động tại phòng khám phù hợp với
-            nhu cầu của bạn.
+          <p className="mt-3 max-w-xl text-sm leading-7 text-white/85">
+            Mô tả ngắn triệu chứng để nhận gợi ý chuyên khoa đang hoạt động.
+            Đây chỉ là hướng tham khảo, không thay thế chẩn đoán của bác sĩ.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <button
@@ -236,17 +248,29 @@ export function AiSymptomBanner({
 
         <form
           onSubmit={(event) => void handleSubmit(event)}
-          className="patient-content-card rounded-2xl bg-white p-5 text-slate-800 shadow-xl"
+          className="patient-content-card rounded-2xl bg-white p-4 text-slate-800 shadow-xl sm:p-5"
         >
           <p className="flex items-center gap-2 text-sm font-extrabold text-[#0A5A84]">
             <Stethoscope className="h-4 w-4" />
-            Thử mô tả nhanh triệu chứng:
+            Ví dụ triệu chứng
           </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {examples.map((example) => (
+              <button
+                key={example}
+                type="button"
+                onClick={() => setText(example)}
+                className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-medium text-[#174A8F] transition hover:bg-blue-100"
+              >
+                {example}
+              </button>
+            ))}
+          </div>
           <textarea
             rows={3}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Ví dụ: Tôi bị đau khớp gối khi leo cầu thang kèm sưng nhẹ 2 tuần nay..."
+            placeholder="Mô tả triệu chứng của bạn..."
             aria-label="Mô tả triệu chứng"
             className="mt-3 w-full resize-none rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs outline-none transition placeholder:text-slate-400 focus:border-[#2B6CB0] focus:bg-white focus:ring-2 focus:ring-[#2B6CB0]/20"
           />
@@ -259,8 +283,18 @@ export function AiSymptomBanner({
             {isSubmitting ? "Đang phân tích..." : "Gợi ý chuyên khoa ngay"}
           </button>
 
-          {(aiAnswer || matchedSpecialties) && (
-            <div className="mt-3 space-y-2 rounded-lg bg-blue-50 p-3 text-xs">
+          {(aiAnswer || matchedSpecialties || aiUnavailable) && (
+            <div
+              aria-live="polite"
+              className="mt-3 space-y-2 rounded-lg bg-blue-50 p-3 text-sm"
+            >
+              {aiUnavailable && (
+                <p role="status" className="text-slate-700">
+                  Trợ lý AI hiện chưa phản hồi. Các chuyên khoa bên dưới được
+                  gợi ý theo từ khóa; bạn có thể liên hệ tổng đài để được hướng
+                  dẫn thêm.
+                </p>
+              )}
               {aiAnswer && (
                 <p className="whitespace-pre-line leading-relaxed text-slate-700">
                   {aiAnswer}
@@ -309,70 +343,60 @@ export function AiSymptomBanner({
 const STEPS = [
   {
     n: "01",
-    icon: Check,
-    title: "Tiếp Đón & Đăng Ký",
-    desc: "Check-in nhanh bằng mã QR đặt lịch trước hoặc căn cước gắn chip tại quầy tiếp đón thông minh. Nhận vòng tay y tế định danh.",
-    foot: "Thời gian: ~3-5 phút",
-    footIcon: Clock,
+    icon: Search,
+    title: "Chọn chuyên khoa",
+    desc: "Xem thông tin chuyên khoa đang hoạt động và chọn dịch vụ phù hợp.",
   },
   {
     n: "02",
-    icon: Stethoscope,
-    title: "Thăm Khám Chuyên Gia",
-    desc: "Bác sĩ chuyên khoa sâu trực tiếp thăm khám kỹ lưỡng, khai thác tiền sử, lắng nghe triệu chứng và chỉ định xét nghiệm phù hợp.",
-    foot: "Phòng khám riêng từ 1-1",
-    footIcon: MapPin,
+    icon: CalendarCheck,
+    title: "Chọn bác sĩ và lịch",
+    desc: "Chọn bác sĩ cùng khung giờ đang còn chỗ trên hệ thống.",
   },
   {
     n: "03",
-    icon: FlaskConical,
-    title: "Xét Nghiệm & CĐHA",
-    desc: "Thực hiện tại Trung tâm xét nghiệm tự động hóa & máy chẩn đoán hình ảnh cao cấp. Kết quả đồng bộ số hóa lên hồ sơ bệnh án.",
-    foot: "Hệ thống trả lời tự động",
-    footIcon: Activity,
+    icon: MapPin,
+    title: "Đến phòng khám",
+    desc: "Cung cấp thông tin lịch hẹn tại quầy tiếp nhận và làm theo hướng dẫn.",
   },
   {
     n: "04",
     icon: FileText,
-    title: "Tư Vấn Phác Đồ & Hướng Dẫn",
-    desc: "Bác sĩ giải thích tường tận kết quả, đưa ra phác đồ điều trị cá thể hóa, cấp đơn thuốc điện tử và tư vấn lối sống sau khám.",
-    foot: "Đồng hành hậu mãi 24/7",
-    footIcon: CalendarCheck,
+    title: "Theo dõi sau khám",
+    desc: "Xem lịch sử khám và hồ sơ sức khỏe khi thông tin đã được cập nhật.",
   },
 ];
 
 export function Journey() {
   return (
-    <section className="py-14">
+    <section className="py-12 md:py-14">
       <div className="mx-auto max-w-2xl text-center">
         <span className="inline-block rounded-full bg-blue-100 px-4 py-1.5 text-[10px] font-bold uppercase text-[#0A5A84]">
-          Quy trình chuẩn hóa quốc tế
+          Quy trình cơ bản
         </span>
-        <h2 className="mt-4 text-3xl font-extrabold text-slate-900">
-          Hành Trình Khám Chữa Bệnh Liên Chuyên Khoa Tối Ưu
+        <h2 className="patient-section-title mt-4">
+          Các bước khám tại MediConnect
         </h2>
-        <p className="mt-3 text-sm text-slate-600">
-          Trải nghiệm dịch vụ y tế khép kín, không chờ đợi, ứng dụng thẻ bệnh án điện tử và điều
-          phối liên khoa thông minh.
+        <p className="mt-3 text-sm leading-7 text-slate-600">
+          Quy trình cụ thể có thể thay đổi theo dịch vụ và hướng dẫn tại phòng
+          khám.
         </p>
       </div>
 
       <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-        {STEPS.map(({ n, icon: Ico, title, desc, foot, footIcon: FIco }) => (
+        {STEPS.map(({ n, icon: Icon, title, desc }) => (
           <div
             key={n}
-          className="patient-content-card flex flex-col rounded-2xl bg-white p-5"
+            className="patient-content-card flex min-h-48 flex-col rounded-2xl bg-white p-5"
           >
-            <div className="flex items-start justify-between">
-              <span className="text-4xl font-extrabold text-[#0A5A84]">{n}</span>
-              <Ico className="h-5 w-5 text-[#2B6CB0]" />
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-50 text-sm font-bold text-[#174A8F]">
+                {n}
+              </span>
+              <Icon className="h-5 w-5 text-[#2B6CB0]" />
             </div>
             <h3 className="mt-3 text-base font-extrabold text-slate-900">{title}</h3>
-            <p className="mt-2 text-[11px] leading-relaxed text-slate-500">{desc}</p>
-            <p className="mt-auto flex items-center gap-1.5 pt-4 text-[11px] font-bold text-[#0A5A84]">
-              <FIco className="h-3.5 w-3.5" />
-              {foot}
-            </p>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">{desc}</p>
           </div>
         ))}
       </div>
@@ -391,27 +415,26 @@ export function ConciergeBar() {
         </span>
         <div className="leading-tight">
           <p className="text-base font-extrabold text-slate-900">
-            Bạn cần hỗ trợ điều phối lịch khám đa chuyên khoa cùng ngày?
+            Cần hỗ trợ trước khi đặt lịch?
           </p>
-          <p className="mt-1 text-[11px] text-slate-500">
-            Đội ngũ điều dưỡng Concierge Care của MediConnect sẽ sắp xếp lộ trình khám khoa học giúp
-            bạn tiết kiệm thời gian nhất.
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-600">
+            Liên hệ tổng đài để được hướng dẫn về lịch khám và quy trình tiếp
+            nhận.
           </p>
         </div>
       </div>
-      <div className="flex gap-3">
-        <button
-          type="button"
-          onClick={openAiChat}
-          className="rounded-full bg-slate-100 px-5 py-2.5 text-xs font-bold text-[#0A5A84] transition hover:bg-blue-100"
+      <div className="flex flex-wrap gap-3">
+        <a
+          href="tel:1900986868"
+          className="rounded-full border border-[#174A8F] px-5 py-2.5 text-sm font-bold text-[#174A8F] transition hover:bg-blue-50"
         >
-          Tư vấn cùng Trợ lý AI
-        </button>
+          Gọi tổng đài
+        </a>
         <Link
           href="/dat-lich"
-          className="rounded-full bg-[#0A5A84] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#08486B]"
+          className="rounded-full bg-[#174A8F] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#123E78]"
         >
-          Đặt hẹn ngay
+          Đặt lịch khám
         </Link>
       </div>
     </div>

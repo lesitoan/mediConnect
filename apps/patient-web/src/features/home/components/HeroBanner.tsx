@@ -4,11 +4,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
-    ArrowRight,
-    CalendarCheck,
-    ChevronLeft,
-    ChevronRight,
-    ShieldCheck,
+  ArrowRight,
+  CalendarCheck,
+  ChevronLeft,
+  ChevronRight,
+  ShieldCheck,
 } from "@/components/layout/icons";
 import HeroInfoBar from "./HeroInfoBar";
 
@@ -24,21 +24,21 @@ type Slide = {
 const SLIDES: Slide[] = [
     {
         badge: "Phòng khám đa chuyên khoa",
-        title: "MediConnect - Khẳng Định Uy Tín Y Khoa Hàng Đầu",
+        title: "MediConnect kết nối bạn với dịch vụ y tế",
         description:
-            "Đồng hành cùng đội ngũ bác sĩ tài năng, trang thiết bị đồng bộ hiện đại và hệ sinh thái khám chữa bệnh chuẩn mực quốc tế.",
+            "Tra cứu chuyên khoa, bác sĩ và thông tin khám tại phòng khám trên cùng một cổng trực tuyến.",
     },
     {
         badge: "Đặt lịch nhanh chóng",
-        title: "Đặt Lịch Khám Trực Tuyến Chỉ Trong 3 Phút",
+        title: "Chủ động chọn lịch khám phù hợp",
         description:
-            "Chọn chuyên khoa, bác sĩ và khung giờ phù hợp. Nhận xác nhận ngay và theo dõi hàng chờ khám theo thời gian thực.",
+            "Chọn chuyên khoa, bác sĩ và khung giờ còn trống; sau đó theo dõi lịch hẹn trong tài khoản.",
     },
     {
         badge: "Hồ sơ sức khỏe tập trung",
-        title: "Quản Lý Hồ Sơ Bệnh Án Mọi Lúc Mọi Nơi",
+        title: "Theo dõi thông tin khám trên MediConnect",
         description:
-            "Xem lại lịch sử khám, đơn thuốc, thanh toán trực tuyến và nhận thông báo tự động ngay trên một nền tảng duy nhất.",
+            "Tra cứu hồ sơ sức khỏe và thông tin sau khám khi dữ liệu đã được cập nhật lên cổng bệnh nhân.",
     },
 ];
 
@@ -65,11 +65,10 @@ export default function HeroBanner() {
 
     return (
         <section
-            className="relative flex min-h-[640px] flex-col overflow-hidden bg-[#174A8F] md:min-h-[680px]"
+            className="relative flex min-h-[600px] flex-col overflow-hidden bg-[#174A8F] md:min-h-[620px]"
             onMouseEnter={() => setPaused(true)}
             onMouseLeave={() => setPaused(false)}
         >
-            {/* Background */}
             <Image
                 src={HERO_IMAGE}
                 alt="Đội ngũ bác sĩ MediConnect"
@@ -78,23 +77,21 @@ export default function HeroBanner() {
                 sizes="100vw"
                 className="object-cover object-[65%_center]"
             />
-            {/* Overlay xanh + gradient để chữ dễ đọc */}
-            <div className="absolute inset-0 bg-[#174A8F]/55" />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#0E3A75]/90 via-[#174A8F]/40 to-transparent" />
+            <div className="absolute inset-0 bg-[#174A8F]/45" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0E3A75]/80 via-[#174A8F]/30 to-transparent" />
 
-            {/* Nội dung */}
-            <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 items-center px-4 pb-6 pt-12">
-                <div key={current} className="max-w-xl animate-[heroFade_0.6s_ease-out]">
+            <div className="patient-page-container relative z-10 flex flex-1 items-center pb-6 pt-12">
+                <div key={current} className="max-w-2xl animate-[heroFade_0.6s_ease-out]">
                     <span className="inline-flex items-center gap-2 rounded-full border border-white/40 bg-white/15 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-white backdrop-blur">
                         <ShieldCheck className="h-3.5 w-3.5" />
                         {slide.badge}
                     </span>
 
-                    <h1 className="mt-5 text-4xl font-extrabold leading-tight text-white md:text-5xl">
+                    <h1 className="mt-5 max-w-[42rem] text-[clamp(2rem,4vw,3rem)] font-extrabold leading-[1.1] tracking-tight text-white">
                         {slide.title}
                     </h1>
 
-                    <p className="mt-5 max-w-md text-base leading-relaxed text-white/90">
+                    <p className="mt-4 max-w-xl text-sm leading-7 text-white/90 sm:text-base">
                         {slide.description}
                     </p>
 
@@ -117,7 +114,6 @@ export default function HeroBanner() {
                 </div>
             </div>
 
-            {/* Nút prev / next */}
             <button
                 type="button"
                 aria-label="Slide trước"
@@ -135,7 +131,6 @@ export default function HeroBanner() {
                 <ChevronRight className="h-5 w-5" />
             </button>
 
-            {/* Dots */}
             <div className="relative z-10 mb-4 flex items-center justify-center gap-2">
                 {SLIDES.map((_, i) => (
                     <button
@@ -149,8 +144,7 @@ export default function HeroBanner() {
                 ))}
             </div>
 
-            {/* Info bar */}
-            <div className="relative z-10 mx-auto w-full max-w-7xl px-4 pb-6">
+            <div className="patient-page-container relative z-10 pb-6">
                 <HeroInfoBar />
             </div>
         </section>

@@ -95,7 +95,7 @@ async function main(): Promise<void> {
     const doctors = await prisma.doctor.findMany({
       where: {
         isActive: true,
-        specialty: { isActive: true },
+        specialty: { isActive: true, type: 'CLINICAL' },
         user: { status: 'ACTIVE', deletedAt: null },
       },
       select: {

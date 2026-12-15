@@ -53,6 +53,14 @@ export class ExaminationsController {
     );
   }
 
+  @Get('lab-options')
+  @AuthPermission(PermissionEnum.CONSULTATIONS_READ)
+  async labOptions(@CurrentUser() user: CurrentUserDto) {
+    return new HttpResponseBodySuccessDto(
+      await this.examinations.labOptions(user),
+    );
+  }
+
   @Get(':careSessionId')
   @AuthPermission(PermissionEnum.CONSULTATIONS_READ)
   async get(

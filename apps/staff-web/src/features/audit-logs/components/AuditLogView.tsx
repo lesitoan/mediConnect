@@ -191,7 +191,7 @@ export function AuditLogView() {
         <p role="alert" className="text-body text-error">
           Không thể tải nhật ký: {getApiErrorMessage(logs.error)}
         </p>
-      ) : logs.isFetching ? (
+      ) : logs.isLoading || (logs.isFetching && !logs.currentData) ? (
         <Loading label="Đang tải nhật ký..." />
       ) : (
         <AuditLogTable

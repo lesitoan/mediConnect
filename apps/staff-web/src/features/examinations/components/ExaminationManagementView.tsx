@@ -23,7 +23,11 @@ import { Pagination } from "@/components/shared/Pagination";
 import { useTableFilters } from "@/hooks/useTableFilters";
 import { useExaminations } from "../hooks/useExaminations";
 import { EXAMINATION_FILTERS, EXAMINATION_STATUS } from "../constants";
-import { filterExaminations } from "../examinationUtils";
+import {
+  canReopenAfterResults,
+  filterExaminations,
+  getLabProgress,
+} from "../examinationUtils";
 import { ExaminationSession } from "./ExaminationSession";
 export function ExaminationManagementView() {
   const router = useRouter();
@@ -31,10 +35,8 @@ export function ExaminationManagementView() {
     EXAMINATION_FILTERS,
     "replace",
   );
-  const { items, open, update, transition, refetch } = useExaminations(
-    Boolean(filters.visit),
-    filters.date || undefined,
-  );
+  const { items, isLoading, open, update, transition, refetch } =
+    useExaminations(false, filters.date || undefined);
   const setSelectedId = async (id: string | null) => {
     const item = items.find(
       (value) => value.id === id || value.appointmentCode === id,
@@ -42,9 +44,10 @@ export function ExaminationManagementView() {
     if (
       id &&
       item &&
-      ["CALLED", "WAITING_RESULTS"].includes(item.status) &&
+      (item.status === "CALLED" || canReopenAfterResults(item)) &&
       !(await open(item.id))
-    ) return;
+    )
+      return;
     setFilter("visit", item?.id ?? id ?? "");
   };
   const selected = items.find(
@@ -67,7 +70,9 @@ export function ExaminationManagementView() {
           item={selected}
           onBack={() => setSelectedId(null)}
           onUpdate={(changes) => update(selected.id, changes)}
-          onTransition={(action, values) => transition(selected.id, action, values)}
+          onTransition={(action, values) =>
+            transition(selected.id, action, values)
+          }
           onCompleted={() => {
             router.push("/examinations");
             refetch(true);
@@ -114,7 +119,8 @@ export function ExaminationManagementView() {
                     {current.patientName}
                   </p>
                   <p className="mt-1 text-caption text-muted">
-                    {current.appointmentCode || current.id} · {current.queueNumber} · {current.room}
+                    {current.appointmentCode || current.id} ·{" "}
+                    {current.queueNumber} · {current.room}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">
@@ -222,7 +228,14 @@ export function ExaminationManagementView() {
           </section>
           <div>
             <section className="overflow-hidden rounded-app-xl border border-border bg-surface">
-              {!filtered.length ? (
+              {isLoading && !items.length ? (
+                <p
+                  role="status"
+                  className="p-8 text-center text-body text-muted"
+                >
+                  Đang tải danh sách phiên khám...
+                </p>
+              ) : !filtered.length ? (
                 <Empty
                   title="Không tìm thấy phiên khám"
                   description="Thử thay đổi từ khóa, ngày hoặc trạng thái."
@@ -243,54 +256,72 @@ export function ExaminationManagementView() {
                     <TableBody>
                       {filtered
                         .slice((page - 1) * pageSize, page * pageSize)
-                        .map((item) => (
-                          <TableRow key={item.id} className="h-24">
-                            <TableCell className="max-w-40">
-                              <p className="max-w-28 font-semibold">
-                                {item.patientName}
-                              </p>
-                              <p className="mt-1 text-caption text-muted">
-                                {item.patientCode} · {item.demographics}
-                              </p>
-                            </TableCell>
-                            <TableCell>
-                              <p className="font-semibold">
-                                {item.appointmentCode || item.id}
-                              </p>
-                              <p className="mt-1 text-caption text-muted">
-                                {item.queueNumber} · {item.room}
-                              </p>
-                            </TableCell>
-                            <TableCell>
-                              <span
-                                className={`whitespace-nowrap rounded-full px-2.5 py-1 text-caption font-semibold ${EXAMINATION_STATUS[item.status].className}`}
-                              >
-                                {EXAMINATION_STATUS[item.status].label}
-                              </span>
-                            </TableCell>
-                            <TableCell>
-                              <p className="whitespace-nowrap text-caption text-muted">
-                                {item.date
-                                  ? item.date.split("-").reverse().join("/")
-                                  : "Hôm nay"}{" "}
-                                · {item.shift}
-                              </p>
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <Button
-                                variant="ghost"
-                                className="px-0 text-caption font-medium text-primary"
-                                onClick={() => setSelectedId(item.id)}
-                              >
-                                {item.status === "COMPLETED"
-                                  ? "Xem phiên khám"
-                                  : item.status === "WAITING_RESULTS"
-                                    ? "Xem KQ & Tiếp tục →"
-                                    : "Tiếp tục khám →"}
-                              </Button>
-                            </TableCell>
-                          </TableRow>
-                        ))}
+                        .map((item) => {
+                          const progress = getLabProgress(item.labOrderItems);
+                          return (
+                            <TableRow key={item.id} className="h-24">
+                              <TableCell className="max-w-40">
+                                <p className="max-w-28 font-semibold">
+                                  {item.patientName}
+                                </p>
+                                <p className="mt-1 text-caption text-muted">
+                                  {item.patientCode} · {item.demographics}
+                                </p>
+                              </TableCell>
+                              <TableCell>
+                                <p className="font-semibold">
+                                  {item.appointmentCode || item.id}
+                                </p>
+                                <p className="mt-1 text-caption text-muted">
+                                  {item.queueNumber} · {item.room}
+                                </p>
+                              </TableCell>
+                              <TableCell>
+                                <span
+                                  className={`whitespace-nowrap rounded-full px-2.5 py-1 text-caption font-semibold ${EXAMINATION_STATUS[item.status].className}`}
+                                >
+                                  {EXAMINATION_STATUS[item.status].label}
+                                </span>
+                                {["WAITING_RESULTS", "PAUSED"].includes(
+                                  item.status,
+                                ) &&
+                                  Boolean(item.labOrderItems?.length) && (
+                                    <p
+                                      className="mt-2 text-caption text-muted"
+                                      role="status"
+                                    >
+                                      {progress.isComplete
+                                        ? "Đã đủ kết quả — chờ khám tiếp"
+                                        : `Đã trả ${progress.completed}/${progress.total} kết quả`}
+                                    </p>
+                                  )}
+                              </TableCell>
+                              <TableCell>
+                                <p className="whitespace-nowrap text-caption text-muted">
+                                  {item.date
+                                    ? item.date.split("-").reverse().join("/")
+                                    : "Hôm nay"}{" "}
+                                  · {item.shift}
+                                </p>
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <Button
+                                  variant="ghost"
+                                  className="px-0 text-caption font-medium text-primary"
+                                  onClick={() => setSelectedId(item.id)}
+                                >
+                                  {item.status === "COMPLETED"
+                                    ? "Xem phiên khám"
+                                    : item.status === "WAITING_RESULTS"
+                                      ? canReopenAfterResults(item)
+                                        ? "Xem kết quả và tiếp tục khám"
+                                        : "Xem kết quả"
+                                      : "Tiếp tục khám →"}
+                                </Button>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
                     </TableBody>
                   </Table>
                   <p className="border-t border-border px-5 py-3 text-caption text-muted">

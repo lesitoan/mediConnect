@@ -81,6 +81,7 @@ export type PatientAppointmentResponse = {
   invoices: Array<{
     id: string;
     invoiceCode: string;
+    consultationId: string | null;
     totalAmount: string;
     status: "OPEN" | "VOID";
     receivedAmount?: string | number;
@@ -443,15 +444,29 @@ function mapPatientAppointment(
     session?.status === "SCHEDULED" &&
     now.getTime() > startsAtDate.getTime() &&
     now.getTime() <= startsAtDate.getTime() + CHECK_IN_GRACE_MS;
-  const invoice =
-    appointment.invoices.find((item) => item.status === "OPEN") ??
-    appointment.invoices.find((item) => item.status !== "VOID") ??
-    appointment.invoices[0];
-  const amount = invoice ? Number(invoice.totalAmount) : Number.NaN;
-  const { isPaid, feeNote } = resolveInvoiceSummary(invoice, session?.status);
   const consultation =
     session?.consultation ??
     appointment.careSessions.find((item) => item.consultation)?.consultation;
+  const consultationInvoice = session?.consultation?.id
+    ? appointment.invoices.find(
+        (item) => item.consultationId === session.consultation?.id,
+      )
+    : undefined;
+  const singleSessionInvoice =
+    appointment.careSessions.length === 1
+      ? appointment.invoices.find((item) => item.status === "OPEN") ??
+        appointment.invoices.find((item) => item.status !== "VOID")
+      : undefined;
+  const invoice = consultationInvoice ?? singleSessionInvoice;
+  const amount = invoice ? Number(invoice.totalAmount) : Number.NaN;
+  const { isPaid, feeNote } = resolveInvoiceSummary(invoice, session?.status);
+  const invoiceId =
+    invoice?.status === "OPEN" &&
+    (invoice.paymentStatus === "PAID" ||
+      invoice.paymentStatus === "OVERPAID" ||
+      invoice.paymentStatus === "PARTIALLY_REFUNDED")
+      ? invoice.id
+      : undefined;
 
   const careSessionsSummary =
     appointment.careSessions.length > 1
@@ -506,6 +521,7 @@ function mapPatientAppointment(
     consultationId: consultation?.id,
     hasReview: !!consultation?.review,
     isPaid,
+    invoiceId,
     isLateCheckInWindow,
     careSessionsSummary,
   };

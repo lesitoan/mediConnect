@@ -10,5 +10,6 @@ import { DiagnosticResultsService } from './diagnostic-results.service';
   imports: [DatabaseModule, AuditLogsModule, ExaminationsModule],
   controllers: [DiagnosticResultsController],
   providers: [DiagnosticResultsService, DiagnosticResultFilesService],
+  exports: [DiagnosticResultFilesService],
 })
 export class DiagnosticResultsModule {}

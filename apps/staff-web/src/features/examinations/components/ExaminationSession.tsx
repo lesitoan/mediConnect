@@ -6,6 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/Textarea";
 import { Card } from "@/components/ui/Card";
 import { useModal } from "@/hooks/useModal";
+import {
+  canReopenAfterResults,
+  removeSavedDraftChanges,
+} from "../examinationUtils";
 import { EXAMINATION_STATUS } from "../constants";
 import type { Examination, ExaminationAction } from "../types/examinationTypes";
 import { ExaminationActionDialog } from "./ExaminationActionDialog";
@@ -25,15 +29,26 @@ export function ExaminationSession({
   item: Examination;
   onBack: () => void;
   onUpdate: (changes: Partial<Examination>) => Promise<Examination>;
-  onTransition: (action: "pause" | "resume" | "complete" | "referral" | "incomplete", values: { reason?: string; plan?: string; targetSpecialtyName?: string; priority?: "NORMAL" | "URGENT"; requestedDoctorId?: string; expectedUpdatedAt?: string }) => Promise<Examination>;
+  onTransition: (
+    action:
+      "open" | "pause" | "resume" | "complete" | "referral" | "incomplete",
+    values: {
+      reason?: string;
+      plan?: string;
+      targetSpecialtyName?: string;
+      priority?: "NORMAL" | "URGENT";
+      requestedDoctorId?: string;
+      expectedUpdatedAt?: string;
+    },
+  ) => Promise<Examination>;
   onCompleted: () => void;
 }) {
   const action = useModal<ExaminationAction>();
   const [screen, setScreen] = useState<"CLINICAL" | "LABS" | "PRESCRIPTION">(
     "CLINICAL",
   );
-  const [hasChanges, setHasChanges] = useState(false);
   const [draft, setDraft] = useState<Partial<Examination>>({});
+  const hasChanges = Object.keys(draft).some((key) => key !== "historyRecords");
   const [isSaving, setIsSaving] = useState(false);
   const [isResuming, setIsResuming] = useState(false);
   const savingRef = useRef(false);
@@ -44,7 +59,6 @@ export function ExaminationSession({
   const isReadOnly = !canEdit;
   const update = (changes: Partial<Examination>) => {
     setDraft((previous) => ({ ...previous, ...changes }));
-    setHasChanges(true);
   };
   const persist = async (changes: Partial<Examination> = draft) => {
     if (savingRef.current || !canEdit) return false;
@@ -52,17 +66,7 @@ export function ExaminationSession({
     setIsSaving(true);
     try {
       const saved = await onUpdate(changes);
-      const savedKeys = new Set(Object.keys(changes));
-      setDraft((previous) => {
-        const remaining: Partial<Examination> = {};
-        for (const [key, value] of Object.entries(previous)) {
-          if (!savedKeys.has(key)) {
-            (remaining as Record<string, unknown>)[key] = value;
-          }
-        }
-        setHasChanges(Object.keys(remaining).length > 0);
-        return remaining;
-      });
+      setDraft((previous) => removeSavedDraftChanges(previous, changes));
       toast.success("Đã lưu thay đổi.");
       return saved;
     } catch {
@@ -74,15 +78,30 @@ export function ExaminationSession({
   };
   const openHistory = async () => {
     try {
-      const historyRecords = await getExaminationHistory(item.careSessionId ?? item.id);
+      const historyRecords = await getExaminationHistory(
+        item.careSessionId ?? item.id,
+      );
       setDraft((previous) => ({ ...previous, historyRecords }));
       action.open("RECORDS");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to load examination history");
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Unable to load examination history",
+      );
     }
   };
   return (
     <div className="-mb-4 space-y-6 sm:-mb-5 lg:-mb-6">
+      {canReopenAfterResults(currentItem) && (
+        <p
+          role="status"
+          className="rounded-app-lg border border-border bg-primary-light p-4 text-body text-primary"
+        >
+          Đã có đủ kết quả CLS. Chọn “Tiếp tục khám” để cập nhật chẩn đoán và kê
+          đơn.
+        </p>
+      )}
       <header className="-mx-4 -mt-4 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface px-4 py-5 sm:-mx-5 sm:-mt-5 sm:px-5 lg:-mx-6 lg:-mt-6 lg:px-6">
         <div>
           <h1 className="text-display font-bold">
@@ -119,6 +138,7 @@ export function ExaminationSession({
               onSave={async (changes) => {
                 if (
                   await persist({
+                    ...draft,
                     ...changes,
                     updatedAt: currentItem.updatedAt,
                   })
@@ -178,7 +198,9 @@ export function ExaminationSession({
                   />
                 </div>
               </Card>
-              {Boolean(currentItem.labOrders.trim() || currentItem.labResults?.length) && (
+              {Boolean(
+                currentItem.labOrders.trim() || currentItem.labResults?.length,
+              ) && (
                 <DiagnosticResultsPanel
                   careSessionId={item.careSessionId ?? item.id}
                   serverResults={item.labResults}
@@ -286,28 +308,42 @@ export function ExaminationSession({
           </Button>
           <div className="flex flex-wrap items-center gap-3">
             <span role="status" className="text-label text-muted">
-              {isReadOnly ? "Chỉ đọc" : hasChanges ? "Bản nháp minh họa" : ""}
+              {isReadOnly ? "Chỉ đọc" : hasChanges ? "Chưa lưu thay đổi" : ""}
             </span>
             <Button
               variant="outline"
               disabled={
-                currentItem.status === "PAUSED"
+                ["PAUSED", "WAITING_RESULTS"].includes(currentItem.status)
                   ? currentItem.isLocked === true || isResuming
                   : !canEdit || isSaving
               }
               className="border-error-border text-danger"
               onClick={() => {
-                if (currentItem.status === "PAUSED") {
-                  if (resumeRef.current || currentItem.isLocked === true) return;
+                if (
+                  ["PAUSED", "WAITING_RESULTS"].includes(currentItem.status)
+                ) {
+                  if (resumeRef.current || currentItem.isLocked === true)
+                    return;
                   resumeRef.current = true;
                   setIsResuming(true);
-                  void onTransition("resume", {})
-                  .then(() => toast.success("Đã cập nhật trạng thái phiên khám."))
-                  .catch((error: unknown) => toast.error(error instanceof Error ? error.message : "Không thể cập nhật phiên khám"))
-                  .finally(() => {
-                    resumeRef.current = false;
-                    setIsResuming(false);
-                  });
+                  void onTransition(
+                    currentItem.status === "PAUSED" ? "resume" : "open",
+                    {},
+                  )
+                    .then(() =>
+                      toast.success("Đã cập nhật trạng thái phiên khám."),
+                    )
+                    .catch((error: unknown) =>
+                      toast.error(
+                        error instanceof Error
+                          ? error.message
+                          : "Không thể cập nhật phiên khám",
+                      ),
+                    )
+                    .finally(() => {
+                      resumeRef.current = false;
+                      setIsResuming(false);
+                    });
                   return;
                 }
                 if (savingRef.current || !canEdit) return;
@@ -355,7 +391,15 @@ export function ExaminationSession({
               item={currentItem}
               onClose={action.close}
               onPause={async (reason) => {
-                await onTransition("pause", { reason });
+                const saved = await persist();
+                if (!saved || !saved.updatedAt)
+                  throw new Error(
+                    "Không thể lưu nội dung khám trước khi tạm dừng.",
+                  );
+                await onTransition("pause", {
+                  reason,
+                  expectedUpdatedAt: saved.updatedAt,
+                });
               }}
               onComplete={async () => {
                 const saved = await persist({
@@ -363,11 +407,18 @@ export function ExaminationSession({
                   complaint: currentItem.complaint,
                   clinicalNotes: currentItem.clinicalNotes,
                 });
-                if (!saved || !saved.updatedAt) throw new Error("Không thể lưu nội dung khám trước khi hoàn thành.");
-                await onTransition("complete", { expectedUpdatedAt: saved.updatedAt });
+                if (!saved || !saved.updatedAt)
+                  throw new Error(
+                    "Không thể lưu nội dung khám trước khi hoàn thành.",
+                  );
+                await onTransition("complete", {
+                  expectedUpdatedAt: saved.updatedAt,
+                });
                 onCompleted();
               }}
-              onIncomplete={(reason, plan) => onTransition("incomplete", { reason, plan })}
+              onIncomplete={(reason, plan) =>
+                onTransition("incomplete", { reason, plan })
+              }
               onUpdate={async (changes) => {
                 if (action.data === "TRANSFER") {
                   await onTransition("referral", {

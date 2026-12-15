@@ -60,8 +60,7 @@ export function RequestApprovalModal({
   const isSubmitting = isApproving || isRejecting || isProposing;
   const canReview =
     activeRequest?.status === "PENDING" ||
-    activeRequest?.status === "RESOLVING" ||
-    activeRequest?.status === "URGENT";
+    activeRequest?.status === "RESOLVING";
 
   useEffect(() => {
     if (isOpen) {
@@ -133,8 +132,11 @@ export function RequestApprovalModal({
       onOpenChange={(open) => !open && !isSubmitting && onClose()}
       disablePointerDismissal={isSubmitting}
     >
-      <DialogContent className="max-w-[620px]" showCloseButton={!isSubmitting}>
-        <DialogHeader>
+      <DialogContent
+        className="flex max-h-[90vh] max-w-[620px] flex-col overflow-hidden"
+        showCloseButton={!isSubmitting}
+      >
+        <DialogHeader className="shrink-0">
           <div className="flex items-center gap-2">
             <span className="font-mono text-caption font-bold text-primary">
               {activeRequest.requestCode}
@@ -155,8 +157,9 @@ export function RequestApprovalModal({
         <form
           onSubmit={handleSubmit((values) => handleDecision("APPROVE", values))}
           aria-busy={isSubmitting}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
-          <div className="flex flex-col gap-4 p-5 sm:p-6">
+          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5 sm:p-6">
             <div className="flex items-center gap-3 rounded-app-md border border-border bg-secondary/30 p-3.5">
               <div className="flex size-10 items-center justify-center rounded-full bg-primary text-body font-bold text-primary-foreground shadow-2xs">
                 {getInitials(activeRequest.doctorName)}
@@ -259,19 +262,14 @@ export function RequestApprovalModal({
             </div>
           </div>
 
-          <DialogFooter className="justify-between sm:justify-between">
+          <DialogFooter className="shrink-0 justify-between sm:justify-between">
             <Button
               type="button"
               variant="destructive"
               onClick={handleSubmit((values) =>
                 handleDecision("REJECT", values),
               )}
-              disabled={
-                isSubmitting ||
-                (activeRequest.status !== "PENDING" &&
-                  activeRequest.status !== "RESOLVING" &&
-                  activeRequest.status !== "URGENT")
-              }
+              disabled={isSubmitting || !canReview}
             >
               {isRejecting ? "Đang từ chối..." : "Từ chối yêu cầu"}
             </Button>
@@ -288,11 +286,7 @@ export function RequestApprovalModal({
               <Button
                 type="submit"
                 variant="default"
-                disabled={
-                  isSubmitting ||
-                  activeRequest.status !== "PENDING" &&
-                    activeRequest.status !== "URGENT"
-                }
+                disabled={isSubmitting || activeRequest.status !== "PENDING"}
               >
                 <Check className="size-4" />
                 <span>

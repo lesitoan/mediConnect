@@ -34,6 +34,15 @@ export type ConsultationSummary = {
   } | null;
 };
 
+export type ConsultationDiagnosticFile = {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  uploadedAt: string;
+  orderRef: string;
+};
+
 export type ConsultationMedicalRecord = {
   id: string;
   careSessionId: string;
@@ -41,6 +50,10 @@ export type ConsultationMedicalRecord = {
   prescription: ConsultationPrescriptionItem[] | string | null;
   labOrderNotes: string | null;
   labResultNotes: string | null;
+  patientAdvice?: string | null;
+  followUpReason?: string | null;
+  diagnosticFiles?: ConsultationDiagnosticFile[];
+  labResults?: ConsultationLabResult[];
   followUpDate: string | null;
   startedAt: string | null;
   completedAt: string | null;
@@ -67,6 +80,34 @@ export type ConsultationMedicalRecord = {
   }>;
 };
 
+export type ConsultationLabResult = {
+  service: string;
+  result: string;
+  returnedAt: string | null;
+  images: { id: string; name: string; mimeType: string }[];
+};
+
+export async function getConsultationDiagnosticImage(
+  consultationId: string,
+  fileId: string,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const response = await authenticatedFetch(
+    `/me/consultations/${encodeURIComponent(consultationId)}/diagnostic-images/${encodeURIComponent(fileId)}`,
+    { signal },
+  );
+  if (!response.ok)
+    throw new MedicalRecordsApiError(
+      "Không thể tải ảnh kết quả. Vui lòng thử lại.",
+      response.status,
+    );
+  const blob = await response.blob();
+  if (!["image/png", "image/jpeg", "image/webp"].includes(blob.type)) {
+    throw new Error("Tệp kết quả không phải ảnh được hỗ trợ.");
+  }
+  return blob;
+}
+
 type ApiPagination = {
   totalItems: number;
   totalPages: number;
@@ -84,6 +125,24 @@ const API_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ||
   "http://localhost:4000/api/v1";
 const CONSULTATION_PAGE_SIZE = 50;
+
+export async function fetchConsultationDiagnosticFileBlobUrl(
+  consultationId: string,
+  fileId: string,
+): Promise<string> {
+  const response = await authenticatedFetch(
+    `/me/consultations/${encodeURIComponent(consultationId)}/files/${encodeURIComponent(fileId)}`,
+    { credentials: "include" },
+  );
+  if (!response.ok) {
+    throw new MedicalRecordsApiError(
+      "Không thể tải tệp kết quả cận lâm sàng.",
+      response.status,
+    );
+  }
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
+}
 
 export class MedicalRecordsApiError extends Error {
   constructor(

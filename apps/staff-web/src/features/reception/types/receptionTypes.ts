@@ -37,6 +37,7 @@ export interface PatientAppointment {
   specialtyName: string;
   doctorId?: string;
   status: ReceptionAppointmentStatus;
+  paymentStatus?: "PAID" | "PARTIALLY_PAID" | "UNPAID" | "NO_INVOICE";
   queueNumber?: number | string | null;
   queueDisplayNumber?: string | null;
   reason?: string | null;

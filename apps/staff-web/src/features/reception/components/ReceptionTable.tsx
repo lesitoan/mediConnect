@@ -134,19 +134,37 @@ export function ReceptionTable({
                     shape="pill"
                     className="bg-error-bg text-error"
                   >
-                    Quá hạn check-in
+                    {appointment.checkedInAt || appointment.queueDisplayNumber
+                      ? "Vắng mặt (bỏ qua 3 lần)"
+                      : "Quá hạn check-in"}
                   </Badge>
                 )}
               </TableCell>
               <TableCell className="px-3.5 py-3 align-middle">
-                <span className="text-body font-medium text-warning">
-                  Chưa thu
-                </span>
+                {appointment.paymentStatus === "PAID" ? (
+                  <span className="text-body font-medium text-success">
+                    Đã thu
+                  </span>
+                ) : appointment.paymentStatus === "PARTIALLY_PAID" ? (
+                  <span className="text-body font-medium text-primary">
+                    Thu một phần
+                  </span>
+                ) : appointment.paymentStatus === "NO_INVOICE" ? (
+                  <span className="text-body font-medium text-muted">
+                    Chưa lập HĐ
+                  </span>
+                ) : (
+                  <span className="text-body font-medium text-warning">
+                    Chưa thu
+                  </span>
+                )}
               </TableCell>
               <TableCell className="px-3.5 py-3 text-right align-middle">
                 {isNoShow ? (
                   <span className="text-caption font-semibold text-muted">
-                    Đã bỏ qua
+                    {appointment.checkedInAt || appointment.queueDisplayNumber
+                      ? "Vắng mặt"
+                      : "Đã bỏ qua"}
                   </span>
                 ) : !isCheckedIn ? (
                   <Button

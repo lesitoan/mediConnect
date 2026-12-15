@@ -6,6 +6,7 @@ export const CLINIC_AFTERNOON_LAST_SLOT_MINUTES = 17 * 60 + 30;
 export const CLINIC_CLOSE_MINUTES = 18 * 60;
 export const CHECK_IN_GRACE_MINUTES = 15;
 export const CHECK_IN_GRACE_MS = CHECK_IN_GRACE_MINUTES * 60 * 1000;
+export const BOOKABLE_DAYS_AHEAD = 10;
 
 const WEEKDAY_INDEX_BY_SHORT: Record<string, number> = {
   Sun: 0,

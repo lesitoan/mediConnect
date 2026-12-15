@@ -31,7 +31,11 @@ import {
   DialogFooter,
 } from "@/components/ui/Dialog";
 import { canCompleteExamination } from "../examinationUtils";
-import { searchReceptionSpecialties, listReceptionProviders } from "@/features/reception/services/receptionService";
+import {
+  searchReceptionSpecialties,
+  listReceptionProviders,
+} from "@/features/reception/services/receptionService";
+import { confirmExaminationMedicalRecord } from "../services/examinationsService";
 import type { SpecialtyOption, ReceptionProvider } from "@/features/reception/types/receptionTypes";
 import type {
   Examination,
@@ -97,6 +101,12 @@ export function ExaminationActionDialog({
   const [isIncompleteMode, setIsIncompleteMode] = useState(false);
   const [incompleteReason, setIncompleteReason] = useState("");
   const [incompletePlan, setIncompletePlan] = useState("");
+  const [confirmingAllergyId, setConfirmingAllergyId] = useState<string | null>(
+    null,
+  );
+  const [confirmedAllergyIds, setConfirmedAllergyIds] = useState<
+    Record<string, boolean>
+  >({});
   useEffect(() => {
     if (action !== "TRANSFER") return;
     void searchReceptionSpecialties().then((values) => {
@@ -257,6 +267,78 @@ export function ExaminationActionDialog({
                   <p className="mt-2 text-caption text-muted">
                     {item.allergyDetails ?? ""}
                   </p>
+                  {(item.allergyRecords?.length ?? 0) > 0 && (
+                    <div className="mt-3 space-y-2 border-t border-error-border/60 pt-2.5">
+                      {item.allergyRecords?.map((record) => {
+                        const isConfirmed =
+                          record.status === "CONFIRMED" ||
+                          Boolean(confirmedAllergyIds[record.id]);
+                        return (
+                          <div
+                            key={record.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-app-md bg-surface px-3 py-2 text-caption"
+                          >
+                            <div>
+                              <span className="font-semibold text-foreground">
+                                {record.name}
+                              </span>
+                              {(record.reaction || record.description) && (
+                                <span className="ml-2 text-muted">
+                                  {[record.reaction, record.description]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                </span>
+                              )}
+                            </div>
+                            {isConfirmed ? (
+                              <span className="rounded-app-sm bg-success-bg px-2 py-0.5 text-label font-semibold text-success">
+                                Đã xác nhận
+                              </span>
+                            ) : (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={confirmingAllergyId === record.id}
+                                onClick={async () => {
+                                  const sessionId =
+                                    item.careSessionId ?? item.id;
+                                  setConfirmingAllergyId(record.id);
+                                  try {
+                                    await confirmExaminationMedicalRecord(
+                                      sessionId,
+                                      record.id,
+                                      record.updatedAt,
+                                    );
+                                    setConfirmedAllergyIds((current) => ({
+                                      ...current,
+                                      [record.id]: true,
+                                    }));
+                                    toast.success(
+                                      `Đã xác nhận dị ứng ${record.name}.`,
+                                    );
+                                  } catch (confirmError: unknown) {
+                                    toast.error(
+                                      confirmError instanceof Error
+                                        ? confirmError.message
+                                        : "Không thể xác nhận dị ứng.",
+                                    );
+                                  } finally {
+                                    setConfirmingAllergyId(null);
+                                  }
+                                }}
+                                className="h-7 px-2.5 text-label"
+                              >
+                                {confirmingAllergyId === record.id
+                                  ? "Đang xác nhận..."
+                                  : "Xác nhận dị ứng"}
+                              </Button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                   <div className="mt-3 flex justify-between gap-2 border-t border-error-border pt-2 text-label text-muted">
                     <span>Đồng bộ trực tiếp từ hồ sơ bệnh nhân</span>
                     <span className="text-primary">Đối chiếu khi kê đơn</span>
@@ -755,9 +837,6 @@ export function ExaminationActionDialog({
                     trước khi hoàn tất.
                   </p>
                 )}
-                <p className="text-label text-muted">
-                  Chỉ mô phỏng giao diện, chưa ký số hoặc khóa bệnh án thật.
-                </p>
               </>
             )}
             {action === "PAUSE" && (

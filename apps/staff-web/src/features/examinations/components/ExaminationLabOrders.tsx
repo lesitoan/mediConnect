@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import toast from "react-hot-toast";
 import { useForm } from "react-hook-form";
 import { Search, FlaskConical, Trash2, Plus } from "lucide-react";
 import { Card } from "@/components/ui/Card";
@@ -8,7 +9,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/Tabs";
-import { LAB_CATALOG } from "../constants";
+import {
+  getLabOptions,
+  type LabServiceOption,
+} from "../services/examinationsService";
 import type { Examination } from "../types/examinationTypes";
 
 interface Props {
@@ -23,9 +27,26 @@ interface LabFormValues {
 }
 
 export function ExaminationLabOrders({ item, onSave, onBack }: Props) {
-  const isReadOnly =
-    item.status !== "IN_PROGRESS" ||
-    item.isLocked === true;
+  const [catalog, setCatalog] = useState<LabServiceOption[]>([]);
+  useEffect(() => {
+    let isActive = true;
+    void getLabOptions()
+      .then((services) => {
+        if (isActive) setCatalog(services);
+      })
+      .catch((error: unknown) => {
+        if (isActive)
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : "Không thể tải danh mục CLS.",
+          );
+      });
+    return () => {
+      isActive = false;
+    };
+  }, []);
+  const isReadOnly = item.status !== "IN_PROGRESS" || item.isLocked === true;
   const [search, setSearch] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [category, setCategory] = useState("LAB");
@@ -42,7 +63,7 @@ export function ExaminationLabOrders({ item, onSave, onBack }: Props) {
   const [selected, setSelected] = useState(
     item.labOrders ? item.labOrders.split("; ") : [],
   );
-  const services = LAB_CATALOG.filter(
+  const services = catalog.filter(
     (service) =>
       service.category === category &&
       `${service.name} ${service.code}`
@@ -58,6 +79,17 @@ export function ExaminationLabOrders({ item, onSave, onBack }: Props) {
         try {
           await onSave({
             labOrders: selected.join("; "),
+            labOrderInputs: selected.map((service) => ({
+              service,
+              serviceCode:
+                catalog.find((entry) => entry.name === service)?.code ??
+                item.labOrderItems?.find((entry) => entry.service === service)
+                  ?.serviceCode,
+              purpose: values.reason.trim(),
+              instructions:
+                values.notes.trim() ||
+                "Thực hiện theo chỉ định của bác sĩ khám",
+            })),
             labReason: values.reason.trim(),
             labNotes: values.notes,
           });
@@ -115,16 +147,17 @@ export function ExaminationLabOrders({ item, onSave, onBack }: Props) {
             <div key={service.code} className="flex items-center gap-3 py-4">
               <div className="flex-1">
                 <p className="text-body font-medium">{service.name}</p>
-                <p className="mt-1 text-label text-muted">{service.code}</p>
+                <p className="mt-1 text-label text-muted">
+                  {service.code} · {service.performingRoomName}{" "}
+                  {service.performingRoom}
+                </p>
               </div>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 className="text-primary"
-                disabled={
-                  selected.includes(service.name) || isReadOnly
-                }
+                disabled={selected.includes(service.name) || isReadOnly}
                 onClick={() => setSelected([...selected, service.name])}
               >
                 <Plus className="size-3" />

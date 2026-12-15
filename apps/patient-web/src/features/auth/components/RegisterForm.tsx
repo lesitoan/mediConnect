@@ -233,7 +233,7 @@ export default function RegisterForm() {
         <span className="h-2 w-2 rounded-full bg-[#2B6CB0]" />
         Cổng bệnh nhân trực tuyến
       </span>
-      <h1 className="mt-2 text-3xl font-extrabold text-[#174A8F] md:text-4xl">
+      <h1 className="patient-page-title mt-2">
         Đăng Ký Tài Khoản MediConnect
       </h1>
       <p className="mt-2 text-xs text-slate-500">

@@ -4,21 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { openAiChat } from "./aiChat";
-import { Menu, Search, X } from "./icons";
-
-type NavItem = {
-  label: string;
-  href: string;
-  isAiTrigger?: boolean;
-};
-
-const NAV_ITEMS: NavItem[] = [
-  { label: "Trang chủ", href: "/" },
-  { label: "Chuyên khoa", href: "/chuyen-khoa" },
-  { label: "Đặt lịch khám", href: "/dat-lich" },
-  { label: "Hướng dẫn", href: "/huong-dan" },
-  { label: "Trợ lý AI", href: "#ai-assistant", isAiTrigger: true },
-];
+import BrandLogo from "./BrandLogo";
+import { PATIENT_NAV_ITEMS } from "./patientNavigation";
+import { Menu, X } from "./icons";
 
 export default function MainHeader() {
   const pathname = usePathname();
@@ -28,39 +16,20 @@ export default function MainHeader() {
     href === "/" ? pathname === "/" : pathname.startsWith(href);
 
   return (
-    <div className="border-b border-slate-100 bg-white shadow-sm">
-      <div className="flex h-[72px] w-full items-center justify-between gap-4 px-4 sm:px-6 lg:px-10 2xl:px-16">
+    <header className="border-b border-slate-100 bg-white shadow-sm">
+      <div className="flex h-[68px] w-full items-center justify-between gap-4 px-4 sm:px-6 lg:px-10 2xl:px-16">
         {/* Logo */}
-        <Link href="/" className="flex shrink-0 items-center gap-3">
-          <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-[#2B6CB0] to-[#174A8F] shadow">
-            <span className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-white text-xs font-bold text-white">
-              C
-            </span>
-          </span>
-          <span className="leading-tight">
-            <span className="flex items-center gap-2">
-              <span className="text-xl font-extrabold tracking-wide text-[#174A8F]">
-                MEDICONNECT
-              </span>
-              <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-emerald-700">
-                Clinic
-              </span>
-            </span>
-            <span className="hidden text-[11px] font-medium text-slate-500 sm:block">
-              Y ĐỨC HÀNG ĐẦU · NHIỆM MÀU CUỘC SỐNG
-            </span>
-          </span>
-        </Link>
+        <BrandLogo />
 
-        <nav className="hidden flex-1 items-center justify-evenly px-4 lg:flex 2xl:px-10">
-          {NAV_ITEMS.map((item) =>
+        <nav className="hidden flex-1 items-center justify-evenly px-3 lg:flex 2xl:px-10">
+          {PATIENT_NAV_ITEMS.map((item) =>
             item.isAiTrigger ? (
               <button
                 key={item.label}
                 type="button"
                 onClick={openAiChat}
                 aria-haspopup="dialog"
-                className="flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-semibold uppercase text-slate-700 transition hover:bg-slate-50 hover:text-[#174A8F]"
+                className="flex items-center gap-1 rounded-lg px-3 py-2 text-[13px] font-semibold uppercase text-slate-700 transition hover:bg-slate-50 hover:text-[#174A8F]"
               >
                 {item.label}
               </button>
@@ -68,7 +37,7 @@ export default function MainHeader() {
               <Link
                 key={item.label}
                 href={item.href}
-                className={`flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-semibold uppercase transition ${
+                className={`flex items-center gap-1 rounded-lg px-3 py-2 text-[13px] font-semibold uppercase transition ${
                   isActive(item.href)
                     ? "bg-blue-50 text-[#174A8F]"
                     : "text-slate-700 hover:bg-slate-50 hover:text-[#174A8F]"
@@ -82,16 +51,22 @@ export default function MainHeader() {
 
         <div className="flex shrink-0 items-center gap-2">
           <Link
-            href="/chuyen-khoa#list"
-            aria-label="Tìm chuyên khoa và bác sĩ"
-            className="flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 text-slate-700 transition hover:bg-slate-50"
+            href="/login"
+            className="hidden rounded-lg px-3 py-2 text-sm font-semibold text-[#174A8F] transition hover:bg-blue-50 lg:inline-flex"
           >
-            <Search className="h-4 w-4" />
+            Đăng nhập
           </Link>
-
+          <Link
+            href="/register"
+            className="hidden rounded-lg bg-[#174A8F] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#123E78] lg:inline-flex"
+          >
+            Đăng ký
+          </Link>
           <button
             type="button"
             aria-label="Mở menu"
+            aria-expanded={isMobileOpen}
+            aria-controls="guest-main-menu"
             onClick={() => setIsMobileOpen((v) => !v)}
             className="flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 text-slate-700 lg:hidden"
           >
@@ -105,8 +80,11 @@ export default function MainHeader() {
       </div>
 
       {isMobileOpen && (
-        <nav className="border-t border-slate-100 bg-white px-4 py-2 lg:hidden">
-          {NAV_ITEMS.map((item) => (
+        <nav
+          id="guest-main-menu"
+          className="border-t border-slate-100 bg-white px-4 py-2 lg:hidden"
+        >
+          {PATIENT_NAV_ITEMS.map((item) => (
             <div
               key={item.label}
               className="border-b border-slate-50 last:border-0"
@@ -135,8 +113,24 @@ export default function MainHeader() {
               )}
             </div>
           ))}
+          <div className="grid grid-cols-2 gap-3 border-t border-slate-100 py-3 lg:hidden">
+            <Link
+              href="/login"
+              onClick={() => setIsMobileOpen(false)}
+              className="rounded-lg border border-[#174A8F] px-3 py-2.5 text-center text-sm font-semibold text-[#174A8F]"
+            >
+              Đăng nhập
+            </Link>
+            <Link
+              href="/register"
+              onClick={() => setIsMobileOpen(false)}
+              className="rounded-lg bg-[#174A8F] px-3 py-2.5 text-center text-sm font-semibold text-white"
+            >
+              Đăng ký
+            </Link>
+          </div>
         </nav>
       )}
-    </div>
+    </header>
   );
 }

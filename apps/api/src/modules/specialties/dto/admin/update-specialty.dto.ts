@@ -48,8 +48,10 @@ export class UpdateSpecialtyDto {
     pattern: '^[1-9]\\d{0,11}$',
   })
   @AutoTrim()
-  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @ValidateIf(
+    (_object, value: unknown) => value !== undefined && value !== null,
+  )
   @IsString()
   @Matches(/^[1-9]\d{0,11}$/)
-  consultationFee?: string;
+  consultationFee?: string | null;
 }

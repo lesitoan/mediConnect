@@ -1,5 +1,7 @@
 import {
+  IsDefined,
   IsInt,
+  IsNotEmptyObject,
   IsOptional,
   IsString,
   Max,
@@ -42,6 +44,8 @@ export class CreateReviewDto {
   @Max(5)
   serviceRating: number;
 
+  @IsDefined()
+  @IsNotEmptyObject()
   @ValidateNested()
   @Type(() => ReviewCriteriaRatingsDto)
   criteriaRatings: ReviewCriteriaRatingsDto;

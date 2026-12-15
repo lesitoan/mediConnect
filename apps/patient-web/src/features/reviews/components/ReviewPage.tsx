@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ChevronRight, Home, Star } from "@/components/layout/icons";
+import PatientBreadcrumb from "@/components/layout/PatientBreadcrumb";
+import { Star } from "@/components/layout/icons";
 import { useAuth } from "@/features/auth/useAuth";
 import { getVisit } from "../data";
 import { getReview, type ReviewDetails } from "../services/reviewsService";
@@ -106,30 +107,14 @@ export default function ReviewPage({ code }: { code: string }) {
   }
 
   return (
-    <section className="bg-gradient-to-b from-[#EAF3FD] to-[#F6FAFE] pb-14">
-      <div className="mx-auto max-w-7xl px-4">
-        <nav aria-label="Breadcrumb" className="pt-5 text-xs text-slate-500">
-          <ol className="flex flex-wrap items-center gap-1.5">
-            <li>
-              <Link
-                href="/"
-                className="flex items-center gap-1 hover:text-[#0A5A84]"
-              >
-                <Home className="h-3.5 w-3.5" />
-                Trang chủ
-              </Link>
-            </li>
-            <ChevronRight className="h-3 w-3" />
-            <li>
-              <Link href="/lich-su-lich-hen" className="hover:text-[#0A5A84]">
-                Lịch sử khám &amp; Lịch hẹn
-              </Link>
-            </li>
-            <ChevronRight className="h-3 w-3" />
-            <li className="font-bold text-[#0A5A84]">Đánh giá phiên khám</li>
-          </ol>
-        </nav>
-
+    <section className="patient-page">
+      <PatientBreadcrumb
+        currentLabel="Đánh giá phiên khám"
+        ancestors={[
+          { label: "Lịch sử khám & Lịch hẹn", href: "/lich-su-lich-hen" },
+        ]}
+      />
+      <div className="patient-page-container pb-14 pt-5">
         {blocked ? (
           <div className="py-16">{blocked}</div>
         ) : (
@@ -140,10 +125,10 @@ export default function ReviewPage({ code }: { code: string }) {
                   <span className="h-1.5 w-1.5 rounded-full bg-[#2B6CB0]" />
                   Hồ sơ phản hồi chất lượng lâm sàng
                 </span>
-                <h1 className="mt-3 text-3xl font-extrabold text-slate-900 md:text-4xl">
+                <h1 className="patient-page-title mt-3">
                   Đánh giá phiên khám bệnh
                 </h1>
-                <p className="mt-2 text-xs text-slate-500">
+                <p className="patient-page-description mt-2">
                   Ý kiến xác thực của bạn giúp MediConnect không ngừng cải thiện
                   chất lượng khám chữa bệnh.
                 </p>

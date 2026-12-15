@@ -2,7 +2,6 @@
 
 import { ChevronRight, LogOut, Menu } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { useRouter } from "next/navigation";
 import { toast } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,8 +11,6 @@ import {
 } from "@/features/auth/services/authApi";
 import { NotificationsMenu } from "@/features/notifications/components/NotificationsMenu";
 import { getInitials } from "@/lib/utils";
-import { useAppDispatch } from "@/lib/redux/hooks";
-import { baseApi } from "@/lib/redux/baseApi";
 
 interface StaffHeaderProps {
   onToggleSidebar?: () => void;
@@ -22,8 +19,6 @@ interface StaffHeaderProps {
 export function StaffHeader({ onToggleSidebar }: StaffHeaderProps) {
   const pathname = usePathname();
   const { data: currentUser } = useGetAuthUserQuery();
-  const router = useRouter();
-  const dispatch = useAppDispatch();
   const [logout, { isLoading: isLoggingOut }] = useLogoutMutation();
 
   const getBreadcrumbLabel = () => {
@@ -74,10 +69,9 @@ export function StaffHeader({ onToggleSidebar }: StaffHeaderProps) {
         );
         return;
       }
-      dispatch(baseApi.util.resetApiState());
     }
     toast.dismiss();
-    router.replace("/login");
+    window.location.replace("/login");
   };
 
   const displayName = currentUser?.name || "Nhân viên y tế";

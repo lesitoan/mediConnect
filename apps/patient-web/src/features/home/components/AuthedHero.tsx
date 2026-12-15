@@ -6,54 +6,18 @@ import Link from "next/link";
 
 import {
   ArrowRight,
-  Award,
   BadgeCheck,
-  Bot,
   CalendarCheck,
-  Clock,
   FileText,
   History,
-  PhoneCall,
-  Users,
 } from "@/components/layout/icons";
-import { openAiChat } from "@/components/layout/aiChat";
-
-const STATS = [
-  {
-    value: "120+",
-    label: "Giáo sư & Bác sĩ CKII",
-    icon: Users,
-  },
-  {
-    value: "99.4%",
-    label: "Bệnh nhân hài lòng",
-    icon: Award,
-  },
-  {
-    value: "24/7",
-    label: "Trợ lý Y tế Trực tuyến",
-    icon: Clock,
-  },
-];
 
 const QUICK_ACTIONS = [
-  {
-    title: "Đặt lịch khám",
-    description: "Chọn chuyên khoa, bác sĩ và thời gian phù hợp",
-    href: "/dat-lich",
-    icon: CalendarCheck,
-  },
   {
     title: "Hồ sơ điện tử",
     description: "Quản lý thông tin cá nhân, bệnh án và kết quả khám",
     href: "/ho-so-suc-khoe",
     icon: FileText,
-  },
-  {
-    title: "Trợ lý AI",
-    description: "Hỗ trợ tư vấn, gợi ý chuyên khoa và giải đáp thắc mắc 24/7",
-    href: null,
-    icon: Bot,
   },
   {
     title: "Lịch sử khám / Lịch hẹn",
@@ -72,8 +36,8 @@ function QuickActionCard({
 
   const content = (
     <>
-      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#EAF5FC] text-[#086084] transition-colors duration-300 group-hover:bg-[#DDF0FB] sm:h-16 sm:w-16">
-        <Icon className="h-7 w-7 sm:h-8 sm:w-8" />
+      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#EAF5FC] text-[#086084] transition-colors duration-300 group-hover:bg-[#DDF0FB]">
+        <Icon className="h-7 w-7" />
       </span>
 
       <span className="min-w-0 flex-1">
@@ -93,25 +57,12 @@ function QuickActionCard({
   );
 
   const className =
-    "group flex min-h-[142px] w-full items-start gap-4 rounded-[22px] border border-white bg-white px-5 py-6 text-left shadow-[0_8px_28px_rgba(20,73,112,0.055)] transition-all duration-300 hover:-translate-y-1 hover:border-[#D4EAF6] hover:shadow-[0_14px_35px_rgba(20,73,112,0.13)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A5A84] sm:min-h-[154px] sm:items-center";
-
-  if (action.href) {
-    return (
-      <Link href={action.href} className={className}>
-        {content}
-      </Link>
-    );
-  }
+    "group flex min-h-[120px] w-full items-center gap-4 rounded-[22px] border border-white bg-white px-5 py-4 text-left shadow-[0_8px_28px_rgba(20,73,112,0.055)] transition-all duration-300 hover:-translate-y-1 hover:border-[#D4EAF6] hover:shadow-[0_14px_35px_rgba(20,73,112,0.13)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A5A84] sm:min-h-[128px] sm:px-6";
 
   return (
-    <button
-      type="button"
-      onClick={openAiChat}
-      className={className}
-      aria-label="Mở trợ lý AI MediConnect"
-    >
+    <Link href={action.href} className={className}>
       {content}
-    </button>
+    </Link>
   );
 }
 
@@ -128,7 +79,7 @@ export default function AuthedHero() {
         className="pointer-events-none absolute -right-28 top-8 h-[360px] w-[360px] rounded-full bg-[#D5EAFC]/70 blur-3xl"
       />
 
-      <div className="relative z-10 mx-auto w-full max-w-[1536px] px-5 pb-12 pt-12 sm:px-8 lg:px-12 lg:pb-16 lg:pt-14 2xl:px-14">
+      <div className="relative z-10 mx-auto w-full max-w-[90rem] px-5 pb-12 pt-12 sm:px-8 lg:px-12 lg:pb-16 lg:pt-14 2xl:px-14">
         <div className="grid items-center gap-10 lg:grid-cols-[1.03fr_1fr] lg:gap-12 xl:gap-16">
           <div className="min-w-0">
             <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-[#D8EAF6] bg-white/75 px-4 py-2 text-[12px] font-bold text-[#095678] shadow-[0_2px_10px_rgba(27,93,137,0.035)] sm:text-[13px]">
@@ -137,63 +88,31 @@ export default function AuthedHero() {
             </div>
 
             <h1 className="mt-7 max-w-[710px] text-[34px] font-extrabold leading-[1.19] tracking-[-0.035em] text-[#0C1934] sm:text-[43px] lg:text-[44px] xl:text-[49px] 2xl:text-[52px]">
-              Chăm sóc y tế{" "}
-              <span className="text-[#086087]">toàn diện</span>
-              {" "}&amp; công nghệ chẩn đoán dẫn đầu
+              Đặt lịch khám và theo dõi hồ sơ sức khỏe{" "}
+              <span className="text-[#2B6CB0]">trên MediConnect</span>
             </h1>
 
             <p className="mt-5 max-w-[660px] text-[15px] leading-[1.8] text-[#526173] sm:text-[16px] lg:text-[16px]">
-              MediConnect tiên phong áp dụng hệ thống Bệnh án điện tử
-              thông minh EMR cùng nền tảng y tế số, mang lại quy
-              trình đặt khám không chờ đợi và kết nối chuyên gia
-              đầu ngành 24/7.
+              Tra cứu chuyên khoa, bác sĩ và lịch trống; đặt lịch trực tuyến,
+              theo dõi lịch hẹn và hồ sơ sức khỏe trên cùng một nền tảng.
             </p>
 
-            <div className="mt-7 flex flex-wrap items-center gap-3">
+            <div className="mt-7 flex flex-wrap items-center gap-5">
               <Link
                 href="/dat-lich"
-                className="inline-flex min-h-[52px] items-center justify-center gap-3 rounded-full bg-gradient-to-r from-[#0B7499] to-[#086181] px-7 py-3 text-[14px] font-bold text-white shadow-[0_6px_15px_rgba(8,94,132,0.17)] transition-all duration-200 hover:-translate-y-0.5 hover:from-[#075E82] hover:to-[#064D6D] hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A5A84]"
+                className="inline-flex min-h-[52px] items-center justify-center gap-3 rounded-full bg-[#174A8F] px-7 py-3 text-[14px] font-bold text-white shadow-[0_6px_15px_rgba(23,74,143,0.17)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#123E78] hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A5A84]"
               >
                 <CalendarCheck className="h-5 w-5" />
                 Đặt lịch khám trực tuyến
               </Link>
 
-              <a
-                href="tel:1900986868"
-                className="inline-flex min-h-[52px] items-center justify-center gap-3 rounded-full border border-[#DAEAF5] bg-white/80 px-7 py-3 text-[14px] font-bold text-[#075A7D] shadow-[0_3px_12px_rgba(10,90,132,0.035)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-white hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A5A84]"
+              <Link
+                href="/chuyen-khoa"
+                className="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-[#075A7D] transition hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A5A84]"
               >
-                <PhoneCall className="h-5 w-5" />
-                Tư vấn qua Hotline
-              </a>
-            </div>
-
-            <div className="mt-8 grid grid-cols-3 border-t border-[#CEDFEB] pt-6 sm:mt-9 sm:pt-7">
-              {STATS.map((stat, index) => {
-                const Icon = stat.icon;
-
-                return (
-                  <div
-                    key={stat.label}
-                    className={`min-w-0 ${
-                      index > 0
-                        ? "border-l border-[#C9DDEB] pl-3 sm:pl-6"
-                        : "pr-3"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 sm:gap-3">
-                      <Icon className="h-5 w-5 shrink-0 text-[#076388] sm:h-7 sm:w-7" />
-
-                      <span className="text-[24px] font-extrabold leading-none tracking-tight text-[#075678] sm:text-[30px] lg:text-[32px]">
-                        {stat.value}
-                      </span>
-                    </div>
-
-                    <p className="mt-2 pl-0 text-[10px] leading-snug text-[#5A687A] sm:text-[12px]">
-                      {stat.label}
-                    </p>
-                  </div>
-                );
-              })}
+                Tìm chuyên khoa
+                <ArrowRight className="h-4 w-4" />
+              </Link>
             </div>
           </div>
 
@@ -216,7 +135,7 @@ export default function AuthedHero() {
           </div>
         </div>
 
-        <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:mt-16 lg:grid-cols-4 lg:gap-4">
+        <div className="mt-8 grid w-full grid-cols-1 gap-3 sm:grid-cols-2 lg:mt-10 lg:gap-4">
           {QUICK_ACTIONS.map((action) => (
             <QuickActionCard key={action.title} action={action} />
           ))}

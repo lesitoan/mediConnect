@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import FloatingActions from "@/components/layout/FloatingActions";
 import Footer from "@/components/layout/Footer";
 import FooterGate from "@/components/layout/FooterGate";
 import HeaderGate from "@/components/layout/HeaderGate";
+import FloatingActions from "@/components/layout/FloatingActions";
 
 export const metadata: Metadata = {
   title: "MediConnect",
@@ -17,7 +17,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="vi">
-      <body>
+      <body className="min-h-screen bg-[#F6FAFE] font-sans text-slate-700 antialiased">
         <HeaderGate />
         <main>{children}</main>
         <FooterGate>

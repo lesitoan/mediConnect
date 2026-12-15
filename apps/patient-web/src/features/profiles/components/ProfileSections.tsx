@@ -849,9 +849,27 @@ export function SecuritySection({ profile }: { profile: PatientProfile }) {
         </div>
         <div>
           <Label>Mật khẩu mới</Label>
-          <input className={input} type="password" autoComplete="new-password" value={password} onChange={(event) => { setPassword(event.target.value); setError(null); }} required />
-          <p className="mt-1.5 text-[11px] text-slate-500">Tối thiểu 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.</p>
-          {isSamePassword && <p className="mt-1.5 text-xs font-bold text-red-600" role="alert">Mật khẩu mới phải khác mật khẩu hiện tại. Vui lòng đặt mật khẩu khác.</p>}
+          <input
+            className={`${input} ${isSamePassword ? "border-red-500 focus:border-red-500 focus:ring-red-500/20" : ""}`}
+            type="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(event) => {
+              setPassword(event.target.value);
+              setError(null);
+            }}
+            aria-invalid={isSamePassword}
+            required
+          />
+          {isSamePassword && (
+            <p className="mt-1.5 text-xs font-bold text-red-600" role="alert">
+              Mật khẩu mới phải khác mật khẩu hiện tại. Vui lòng đặt mật khẩu
+              khác.
+            </p>
+          )}
+          <p className="mt-1.5 text-[11px] text-slate-500">
+            Tối thiểu 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.
+          </p>
         </div>
         <div>
           <Label>Nhập lại mật khẩu mới</Label>

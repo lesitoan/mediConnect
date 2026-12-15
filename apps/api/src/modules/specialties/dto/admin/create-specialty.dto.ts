@@ -1,14 +1,20 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsNotEmpty,
+  IsEnum,
   IsOptional,
   IsString,
   Matches,
   MaxLength,
 } from 'class-validator';
+import { SpecialtyType } from '../../../../generated/prisma/enums';
 import { AutoTrim } from '../../../../common/decorators/auto-trim.decorator';
 
 export class CreateSpecialtyDto {
+  @ApiPropertyOptional({ enum: SpecialtyType })
+  @IsOptional()
+  @IsEnum(SpecialtyType)
+  type?: SpecialtyType;
   @ApiProperty({ maxLength: 20 })
   @AutoTrim()
   @IsString()
@@ -44,7 +50,8 @@ export class CreateSpecialtyDto {
     pattern: '^[1-9]\\d{0,11}$',
   })
   @AutoTrim()
+  @IsOptional()
   @IsString()
   @Matches(/^[1-9]\d{0,11}$/)
-  consultationFee: string;
+  consultationFee?: string | null;
 }

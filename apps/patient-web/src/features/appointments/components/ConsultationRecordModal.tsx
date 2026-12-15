@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
+import { ConsultationLabResults } from "@/features/medical-records/components/ConsultationLabResults";
 import { FileText, X } from "@/components/layout/icons";
 import {
   parseConsultationPrescription,
@@ -60,7 +61,9 @@ export default function ConsultationRecordModal({
     parsedPrescription.items.length > 0 ||
     Boolean(parsedPrescription.fallbackText);
   const hasLabDetails = Boolean(
-    record?.labOrderNotes?.trim() || record?.labResultNotes?.trim(),
+    record?.labOrderNotes?.trim() ||
+    record?.labResultNotes?.trim() ||
+    (record?.labResults?.length ?? 0) > 0,
   );
 
   return (
@@ -191,7 +194,10 @@ export default function ConsultationRecordModal({
               )}
             </section>
 
-            {(record.clinicalNotes || record.followUpDate) && (
+            {(record.clinicalNotes ||
+              record.patientAdvice ||
+              record.followUpDate ||
+              record.followUpReason) && (
               <section className="rounded-2xl border border-blue-100 bg-white p-5">
                 <h3 className="text-base font-extrabold text-slate-900">
                   Kết luận lâm sàng và hướng xử trí
@@ -201,10 +207,30 @@ export default function ConsultationRecordModal({
                     {record.clinicalNotes}
                   </p>
                 )}
-                {record.followUpDate && (
-                  <p className="mt-3 text-sm font-semibold text-[#0A5A84]">
-                    Ngày hẹn tái khám dự kiến: {formatDate(record.followUpDate)}
-                  </p>
+                {record.patientAdvice && (
+                  <div className="mt-3 rounded-xl border border-blue-100 bg-blue-50/70 p-3.5 text-sm text-slate-700">
+                    <p className="text-xs font-bold uppercase text-[#0A5A84]">
+                      Lời dặn của bác sĩ
+                    </p>
+                    <p className="mt-1 whitespace-pre-wrap leading-relaxed">
+                      {record.patientAdvice}
+                    </p>
+                  </div>
+                )}
+                {(record.followUpDate || record.followUpReason) && (
+                  <div className="mt-3 text-sm text-[#0A5A84]">
+                    {record.followUpDate && (
+                      <p className="font-semibold">
+                        Ngày hẹn tái khám dự kiến:{" "}
+                        {formatDate(record.followUpDate)}
+                      </p>
+                    )}
+                    {record.followUpReason && (
+                      <p className="mt-1 text-xs text-slate-600">
+                        Lý do tái khám: {record.followUpReason}
+                      </p>
+                    )}
+                  </div>
                 )}
               </section>
             )}
@@ -263,30 +289,13 @@ export default function ConsultationRecordModal({
             )}
 
             {hasLabDetails && (
-              <section className="rounded-2xl border border-blue-100 bg-white p-5">
-                <h3 className="text-base font-extrabold text-slate-900">
+              <section className="rounded-2xl border border-border bg-surface p-5">
+                <h3 className="text-base font-extrabold text-foreground">
                   Chỉ định và kết quả cận lâm sàng (CLS)
                 </h3>
-                {record.labOrderNotes?.trim() && (
-                  <div className="mt-3">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Dịch vụ đã chỉ định
-                    </p>
-                    <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">
-                      {record.labOrderNotes}
-                    </p>
-                  </div>
-                )}
-                {record.labResultNotes?.trim() && (
-                  <div className="mt-4">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Kết quả cận lâm sàng
-                    </p>
-                    <p className="mt-1 whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm leading-relaxed text-slate-700">
-                      {record.labResultNotes}
-                    </p>
-                  </div>
-                )}
+                <div className="mt-3">
+                  <ConsultationLabResults record={record} />
+                </div>
               </section>
             )}
           </div>

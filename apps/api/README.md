@@ -79,9 +79,9 @@ npm run dev:api
 
 `prisma:migrate` áp dụng migration vào database đã cấu hình; kiểm tra đúng database trước khi chạy. Seed mặc định bổ sung role/permission còn thiếu, không tạo người dùng hoặc mật khẩu. `npm run prisma:seed:clinic --workspace api` tạo dữ liệu phòng khám giả lập cho đồ án. Tạo thêm 2 admin và 2 lễ tân bằng `npm run prisma:seed:staff --workspace api`. Các tài khoản demo mới đã xác minh email, có trạng thái ACTIVE và mật khẩu `123456`. Xem [danh sách tài khoản và cách chạy seed](../../docs/clinic-seed-and-staff-activation.md).
 
-Để tạo tài khoản bệnh nhân kiểm thử đăng nhập trên patient web, chạy `npm run prisma:seed:patient --workspace api`. Lệnh chỉ chạy khi `DATABASE_URL` trỏ tới PostgreSQL trên loopback và `NODE_ENV` không phải `production`; chạy lại sẽ đặt lại mật khẩu, hồ sơ cá nhân và hai bản ghi tiền sử/dị ứng kiểm thử ở trạng thái chờ bác sĩ xác nhận. Đăng nhập bằng `patient-test@mediconnect.local` với mật khẩu `MediConnect123!`.
-
 Để tạo lịch đặt khám kiểm thử, chạy `npm run prisma:seed:local-schedules --workspace api`. Lệnh chỉ chạy với PostgreSQL loopback ngoài production, dùng các bác sĩ đang hoạt động hiện có và bổ sung lịch đã công bố trong 7 ngày (8:00–18:00, mỗi slot 30 phút). Lệnh không tạo tài khoản hoặc đụng đến lịch bị xung đột; có thể chạy lại an toàn.
+
+Để tạo tài khoản bệnh nhân kiểm thử đăng nhập trên patient web, chạy `npm run prisma:seed:patient --workspace api` sau khi đã seed phòng khám và lịch bác sĩ. Lệnh chỉ chạy khi `DATABASE_URL` trỏ tới PostgreSQL trên loopback và `NODE_ENV` không phải `production`; chạy lại sẽ đặt lại mật khẩu, hồ sơ cá nhân, 19 lịch hẹn, 13 hóa đơn, 4 bản ghi sức khỏe (2 chờ xác nhận, 2 đã xác nhận), một đánh giá và 5 thông báo. Hồ sơ khám, đơn thuốc và kết quả xét nghiệm đều là dữ liệu minh họa, không phải hồ sơ y tế thực. Đăng nhập bằng `patient-test@mediconnect.local` với mật khẩu `MediConnect123!`.
 
 Trong môi trường development/test, đặt `SEED_DEMO_DATA=true` trước khi chạy `prisma:seed` để tạo thêm tài khoản demo và lịch khám mẫu. Không bật tùy chọn này trên production.
 

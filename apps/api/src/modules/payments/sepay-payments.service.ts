@@ -191,7 +191,8 @@ export class SepayPaymentsService {
           if (
             previous.status !==
               PaymentTransactionStatus.PENDING_RECONCILIATION ||
-            previous.reconciliationNote !== 'BANK_ACCOUNT_MISMATCH' ||
+            (previous.reconciliationNote !== 'BANK_ACCOUNT_MISMATCH' &&
+              previous.reconciliationNote !== 'QR_SNAPSHOT_MISSING') ||
             previous.transactionType !== 'PAYMENT' ||
             !previous.amount.equals(payload.amount)
           )
@@ -240,7 +241,9 @@ export class SepayPaymentsService {
               transactionType: 'PAYMENT',
               amount: payload.amount,
               status: PaymentTransactionStatus.PENDING_RECONCILIATION,
-              reconciliationNote: 'BANK_ACCOUNT_MISMATCH',
+              reconciliationNote: {
+                in: ['BANK_ACCOUNT_MISMATCH', 'QR_SNAPSHOT_MISSING'],
+              },
             },
             data: {
               status: PaymentTransactionStatus.SUCCESS,
@@ -322,12 +325,12 @@ export class SepayPaymentsService {
   async listUnmatchedTransactions() {
     const items = await this.prisma.paymentTransaction.findMany({
       where: {
-        invoiceId: null,
         transactionType: 'PAYMENT',
         status: PaymentTransactionStatus.PENDING_RECONCILIATION,
       },
       select: {
         id: true,
+        invoiceId: true,
         provider: true,
         externalTransactionId: true,
         amount: true,
@@ -362,7 +365,6 @@ export class SepayPaymentsService {
           where: { id: transactionId },
         });
         if (
-          txRecord.invoiceId !== null ||
           txRecord.transactionType !== 'PAYMENT' ||
           txRecord.status !== PaymentTransactionStatus.PENDING_RECONCILIATION
         ) {
@@ -391,7 +393,6 @@ export class SepayPaymentsService {
         const updated = await tx.paymentTransaction.updateMany({
           where: {
             id: transactionId,
-            invoiceId: null,
             transactionType: 'PAYMENT',
             status: PaymentTransactionStatus.PENDING_RECONCILIATION,
           },
@@ -399,6 +400,7 @@ export class SepayPaymentsService {
             invoiceId: invoice.id,
             status: PaymentTransactionStatus.SUCCESS,
             reconciliationNote,
+            processedBy: actor.id,
           },
         });
         if (updated.count !== 1) {

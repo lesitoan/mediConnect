@@ -1,4 +1,35 @@
-import type { Examination } from "./types/examinationTypes";
+import type { Examination, LabOrderItem } from "./types/examinationTypes";
+export function getLabProgress(orders: readonly LabOrderItem[] = []) {
+  const completed = orders.filter(
+    (order) => order.status === "COMPLETED",
+  ).length;
+  return {
+    completed,
+    total: orders.length,
+    isComplete: orders.length > 0 && completed === orders.length,
+  };
+}
+export function canReopenAfterResults(item: Examination): boolean {
+  return (
+    item.status === "WAITING_RESULTS" &&
+    item.isLocked !== true &&
+    getLabProgress(item.labOrderItems).isComplete
+  );
+}
+
+export function removeSavedDraftChanges(
+  draft: Partial<Examination>,
+  saved: Partial<Examination>,
+): Partial<Examination> {
+  return Object.fromEntries(
+    Object.entries(draft).filter(
+      ([key, value]) =>
+        !Object.hasOwn(saved, key) ||
+        !Object.is(value, saved[key as keyof Examination]),
+    ),
+  );
+}
+
 export function filterExaminations(
   items: Examination[],
   filters: { search: string; status: string; date: string },

@@ -1,13 +1,10 @@
 import axios from "axios";
 import { axiosClient } from "@/lib/api/axiosClient";
-import { LAB_CATALOG } from "@/features/examinations/constants";
 import type {
   LabOrderItem,
   LabResultImage,
 } from "@/features/examinations/types/examinationTypes";
-import type {
-  DiagnosticOrder,
-} from "../types/diagnosticTypes";
+import type { DiagnosticOrder } from "../types/diagnosticTypes";
 
 interface ApiSuccess<T> {
   success: boolean;
@@ -28,8 +25,7 @@ interface ApiDiagnosticOrder extends LabOrderItem {
 function toError(error: unknown): Error {
   if (axios.isAxiosError(error)) {
     const body = error.response?.data as
-      | { message?: string | string[] }
-      | undefined;
+      { message?: string | string[] } | undefined;
     const message = Array.isArray(body?.message)
       ? body.message.join(", ")
       : body?.message;
@@ -46,10 +42,6 @@ function toError(error: unknown): Error {
 }
 
 function mapDiagnosticOrder(item: ApiDiagnosticOrder): DiagnosticOrder {
-  const catalog = LAB_CATALOG.find(
-    (service) =>
-      service.name === item.service || service.code === item.service,
-  );
   return {
     id: `${item.careSessionId}::${item.orderRef}`,
     careSessionId: item.careSessionId,
@@ -63,13 +55,10 @@ function mapDiagnosticOrder(item: ApiDiagnosticOrder): DiagnosticOrder {
     expectedUpdatedAt: item.expectedUpdatedAt,
     orderRef: item.orderRef,
     service: item.service,
-    serviceCode: catalog?.code ?? "CLS",
-    category:
-      catalog?.category === "IMAGING"
-        ? "IMAGING"
-        : catalog?.category === "FUNCTION"
-          ? "FUNCTION"
-          : "LAB",
+    serviceCode: item.serviceCode ?? "CLS",
+    category: item.category ?? "LAB",
+    performingRoom: item.performingRoom ?? "",
+    performingRoomName: item.performingRoomName ?? "",
     status: item.status,
     orderedAt: item.orderedAt,
     conclusion: item.result || item.draftResult || "",
@@ -119,13 +108,14 @@ export async function saveDiagnosticResultDraft(
   expectedUpdatedAt: string,
 ): Promise<string> {
   try {
-    const response = await axiosClient.patch<
-      ApiSuccess<{ updatedAt: string }>
-    >(`/diagnostic-results/${careSessionId}/orders/draft`, {
-      orderRef,
-      result,
-      expectedUpdatedAt,
-    });
+    const response = await axiosClient.patch<ApiSuccess<{ updatedAt: string }>>(
+      `/diagnostic-results/${careSessionId}/orders/draft`,
+      {
+        orderRef,
+        result,
+        expectedUpdatedAt,
+      },
+    );
     return response.data.data.updatedAt;
   } catch (error) {
     throw toError(error);

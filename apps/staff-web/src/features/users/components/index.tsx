@@ -101,7 +101,7 @@ export function UserManagementView() {
         className="overflow-hidden rounded-app-xl border border-border-strong bg-surface shadow-xs"
         aria-busy={users.isFetching}
       >
-        {users.isFetching ? (
+        {users.isLoading || (users.isFetching && !users.currentData) ? (
           <Loading
             label="Đang tải danh sách người dùng..."
             className="min-h-64"
