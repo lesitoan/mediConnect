@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { LoggerModule } from 'nestjs-pino';
 import { appConfig } from './configs/app.config';
@@ -29,6 +30,7 @@ import { ExaminationsModule } from './modules/examinations/examinations.module';
 import { DiagnosticResultsModule } from './modules/diagnostic-results/diagnostic-results.module';
 @Module({
   imports: [
+    ScheduleModule.forRoot(),
     ConfigModule.forRoot({
       cache: true,
       isGlobal: true,
@@ -67,4 +69,4 @@ import { DiagnosticResultsModule } from './modules/diagnostic-results/diagnostic
     DiagnosticResultsModule,
   ],
 })
-export class AppModule { }
+export class AppModule {}
