@@ -30,7 +30,6 @@ const QUEUE_PRIORITY_GROUPS: readonly (readonly CareSessionPriorityType[])[] = [
 const CALLABLE_STATUSES = [
   CareSessionStatus.WAITING,
   CareSessionStatus.CHECKED_IN,
-  CareSessionStatus.SKIPPED,
 ] as const;
 const BOARD_STATUSES = [
   CareSessionStatus.CHECKED_IN,
@@ -90,6 +89,7 @@ export interface QueueSortItem {
   queueNumber: number | null;
   skippedAt: Date | null;
   calledAt?: Date | null;
+  appointmentSlot?: { startsAt: Date } | null;
 }
 
 export interface QueueCallability {
@@ -122,7 +122,7 @@ export function compareQueueSessions(
 ): number {
   const firstSkipped = first.status === CareSessionStatus.SKIPPED;
   const secondSkipped = second.status === CareSessionStatus.SKIPPED;
-  if (firstSkipped !== secondSkipped) return firstSkipped ? -1 : 1;
+  if (firstSkipped !== secondSkipped) return firstSkipped ? 1 : -1;
   if (firstSkipped && secondSkipped) {
     const skippedAtOrder =
       (first.skippedAt?.getTime() ?? Number.MAX_SAFE_INTEGER) -
@@ -132,6 +132,15 @@ export function compareQueueSessions(
   const groupOrder =
     priorityGroup(first.priorityType) - priorityGroup(second.priorityType);
   if (groupOrder !== 0) return groupOrder;
+  if (
+    first.priorityType === CareSessionPriorityType.APPOINTMENT_ON_TIME &&
+    second.priorityType === CareSessionPriorityType.APPOINTMENT_ON_TIME
+  ) {
+    const slotOrder =
+      (first.appointmentSlot?.startsAt?.getTime() ?? Number.MAX_SAFE_INTEGER) -
+      (second.appointmentSlot?.startsAt?.getTime() ?? Number.MAX_SAFE_INTEGER);
+    if (slotOrder !== 0) return slotOrder;
+  }
   const checkedInOrder =
     (first.checkedInAt?.getTime() ?? Number.MAX_SAFE_INTEGER) -
     (second.checkedInAt?.getTime() ?? Number.MAX_SAFE_INTEGER);

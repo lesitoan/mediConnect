@@ -8,13 +8,14 @@ import {
 } from '@nestjs/common';
 import {
   Prisma,
+  CareSessionPriorityType,
   CareSessionStatus,
   AuditLogResult,
   UserRole,
 } from '../../generated/prisma/client';
 import { clinicDate, clinicDateString } from '../../common/utils/clinic-date';
 import { PrismaService } from '../database/services/prisma.service';
-import { QueuesService } from '../queues/queues.service';
+import { compareQueueSessions, QueuesService } from '../queues/queues.service';
 import type { CurrentUserDto } from '../users/dto/responses/current-user.dto';
 import {
   ExaminationPrescriptionItemDto,
@@ -525,10 +526,12 @@ export class ExaminationsService {
           ],
         },
       },
-      orderBy: [{ queuePosition: 'asc' }, { createdAt: 'asc' }],
+      orderBy: [{ queueNumber: 'asc' }, { createdAt: 'asc' }],
       include: this.include(),
     });
-    return sessions.map((session) => this.present(session));
+    return [...sessions]
+      .sort(compareQueueSessions)
+      .map((session) => this.present(session));
   }
 
   async labOptions(user: CurrentUserDto) {
@@ -627,10 +630,11 @@ export class ExaminationsService {
               ],
             },
       },
-      orderBy: [{ queuePosition: 'asc' }, { createdAt: 'asc' }],
+      orderBy: [{ queueNumber: 'asc' }, { createdAt: 'asc' }],
       include: this.include(),
     });
-    return sessions
+    return [...sessions]
+      .sort(compareQueueSessions)
       .map((session) => {
         const presented = this.present(session, true);
         return {
@@ -765,7 +769,12 @@ export class ExaminationsService {
             const activeOther = await tx.careSession.findFirst({
               where: {
                 queueDate: current.queueDate,
-                status: CareSessionStatus.IN_CONSULTATION,
+                status: {
+                  in: [
+                    CareSessionStatus.CALLED,
+                    CareSessionStatus.IN_CONSULTATION,
+                  ],
+                },
                 appointmentSlot: {
                   doctorSchedule: {
                     doctorId: current.appointmentSlot.doctorSchedule.doctorId,
@@ -1491,13 +1500,15 @@ export class ExaminationsService {
             );
           }
           if (dto.transfer && dto.referralSpecialty) {
-            const specialty = await tx.specialty.findFirst({
-              where: {
-                type: 'CLINICAL',
-                name: { contains: dto.referralSpecialty, mode: 'insensitive' },
-              },
-              select: { id: true },
+            const specialties = await tx.specialty.findMany({
+              where: { type: 'CLINICAL', isActive: true },
+              select: { id: true, name: true },
             });
+            const specialty = specialties.find(
+              (item) =>
+                normalizeSpecialtyName(item.name) ===
+                normalizeSpecialtyName(dto.referralSpecialty!),
+            );
             if (!specialty)
               throw new BadRequestException(
                 'referralSpecialty does not match a specialty',
@@ -1506,19 +1517,37 @@ export class ExaminationsService {
               where: {
                 sourceConsultationId: consultation.id,
                 targetSpecialtyId: specialty.id,
-                status: 'PENDING',
+                status: { in: ['PENDING', 'NO_SLOT_AVAILABLE'] },
               },
               select: { id: true },
             });
-            if (!existingReferral)
-              await tx.internalReferral.create({
+            if (!existingReferral) {
+              const referral = await tx.internalReferral.create({
                 data: {
                   sourceConsultationId: consultation.id,
                   targetSpecialtyId: specialty.id,
                   reason: `${dto.transfer.trim()} [Chưa có khung giờ]`,
-                  status: 'PENDING',
+                  status: 'NO_SLOT_AVAILABLE',
                 },
+                select: { id: true },
               });
+              await this.auditLogs?.record(
+                {
+                  actor: {
+                    type: 'USER',
+                    id: user.id,
+                    name: user.name,
+                    role: user.role as UserRole,
+                  },
+                  actionCode: 'EXAMINATION_REFERRAL_CREATED',
+                  module: 'EXAMINATIONS',
+                  targetType: 'INTERNAL_REFERRAL',
+                  targetId: referral.id,
+                  result: AuditLogResult.SUCCESS,
+                },
+                tx,
+              );
+            }
           }
           if (
             dto.status === 'PAUSED' ||
@@ -1716,6 +1745,15 @@ export class ExaminationsService {
               }),
             },
           });
+          if (
+            session.status === CareSessionStatus.WAITING_LAB &&
+            nextOrders.every((entry) => entry.status === 'COMPLETED')
+          ) {
+            await tx.careSession.update({
+              where: { id: careSessionId },
+              data: { priorityType: CareSessionPriorityType.RETURNING_LAB },
+            });
+          }
           await this.auditLogs?.record(
             {
               actor: {
@@ -2275,7 +2313,9 @@ export class ExaminationsService {
     const activeOther = await tx.careSession.findFirst({
       where: {
         queueDate,
-        status: CareSessionStatus.IN_CONSULTATION,
+        status: {
+          in: [CareSessionStatus.CALLED, CareSessionStatus.IN_CONSULTATION],
+        },
         appointmentSlot: {
           doctorSchedule: {
             doctorId,
