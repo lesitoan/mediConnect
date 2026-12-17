@@ -74,8 +74,12 @@ export class AppointmentsRepository {
     return this.prisma.patient.findUnique({ where: { userId } });
   }
 
-  expireMissedCheckInsForPatient(patientId: string, cutoff: Date) {
-    return this.prisma.careSession.updateMany({
+  expireMissedCheckInsForPatient(
+    patientId: string,
+    cutoff: Date,
+    client: DatabaseClient = this.prisma,
+  ) {
+    return client.careSession.updateMany({
       where: {
         status: CareSessionStatus.SCHEDULED,
         appointment: {
@@ -85,6 +89,32 @@ export class AppointmentsRepository {
         appointmentSlot: {
           startsAt: { lt: cutoff },
         },
+      },
+      data: { status: CareSessionStatus.NO_SHOW },
+    });
+  }
+
+  closeUnfinishedSessionsBefore(
+    cutoff: Date,
+    patientId?: string,
+    client: DatabaseClient = this.prisma,
+  ) {
+    return client.careSession.updateMany({
+      where: {
+        status: {
+          in: [
+            CareSessionStatus.SCHEDULED,
+            CareSessionStatus.CHECKED_IN,
+            CareSessionStatus.WAITING,
+            CareSessionStatus.CALLED,
+            CareSessionStatus.SKIPPED,
+          ],
+        },
+        appointment: {
+          status: AppointmentStatus.CONFIRMED,
+          ...(patientId ? { patientId } : {}),
+        },
+        appointmentSlot: { startsAt: { lt: cutoff } },
       },
       data: { status: CareSessionStatus.NO_SHOW },
     });

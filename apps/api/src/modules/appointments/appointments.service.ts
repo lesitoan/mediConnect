@@ -3,8 +3,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { getExpiredCheckInCutoff } from '../../common/utils/check-in-grace';
 import { getCurrentTime } from '../../common/utils/e2e-clock';
+import { clinicDateString } from '../../common/utils/clinic-date';
 import {
   AppointmentBookingSource,
   AppointmentStatus,
@@ -22,6 +24,10 @@ import { UserRole } from '../../generated/prisma/enums';
 
 const APPOINTMENT_CHANGE_CUTOFF_HOURS = 2;
 const MAX_RESCHEDULE_COUNT = 2;
+const MAX_DAILY_APPOINTMENTS_PER_DOCTOR = 2;
+const CLINIC_TIME_ZONE = 'Asia/Ho_Chi_Minh';
+const CLINIC_DAY_MS = 24 * 60 * 60 * 1000;
+const CLINIC_CLOSE_MINUTES = 18 * 60;
 const ACTIVE_SLOT_SESSION_STATUSES = [
   CareSessionStatus.SCHEDULED,
   CareSessionStatus.CHECKED_IN,
@@ -32,6 +38,31 @@ const ACTIVE_SLOT_SESSION_STATUSES = [
   CareSessionStatus.WAITING_LAB,
   CareSessionStatus.PAUSED,
 ] as const;
+
+function getClinicMinutes(date: Date): number {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: CLINIC_TIME_ZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const hour = parts.find((part) => part.type === 'hour')?.value;
+  const minute = parts.find((part) => part.type === 'minute')?.value;
+  if (!hour || !minute) throw new Error('Could not determine clinic time.');
+  return Number(hour) * 60 + Number(minute);
+}
+
+function getClinicDayStart(date: Date): Date {
+  return new Date(`${clinicDateString(date)}T00:00:00+07:00`);
+}
+
+function getUnfinishedSessionCutoff(now: Date): Date {
+  const todayStart = getClinicDayStart(now);
+  return new Date(
+    todayStart.getTime() +
+      (getClinicMinutes(now) >= CLINIC_CLOSE_MINUTES ? CLINIC_DAY_MS : 0),
+  );
+}
 
 @Injectable()
 export class AppointmentsService {
@@ -59,6 +90,13 @@ export class AppointmentsService {
             slot.doctorSchedule.doctorId,
             slot.startsAt,
             slot.endsAt,
+          );
+          await this.assertPatientDailyDoctorLimit(
+            client,
+            patient.id,
+            slot.doctorSchedule.doctorId,
+            slot.startsAt,
+            now,
           );
 
           const overlapping = await client.careSession.count({
@@ -119,18 +157,22 @@ export class AppointmentsService {
 
   async listMine(user: CurrentUserDto) {
     const patient = await this.requirePatient(user.id);
+    const now = getCurrentTime();
+    await this.closeUnfinishedSessionsAtClinicClose(now, patient.id);
     await this.repository.expireMissedCheckInsForPatient(
       patient.id,
-      getExpiredCheckInCutoff(getCurrentTime()),
+      getExpiredCheckInCutoff(now),
     );
     return this.repository.findPatientAppointments(patient.id);
   }
 
   async getMine(id: string, user: CurrentUserDto) {
     const patient = await this.requirePatient(user.id);
+    const now = getCurrentTime();
+    await this.closeUnfinishedSessionsAtClinicClose(now, patient.id);
     await this.repository.expireMissedCheckInsForPatient(
       patient.id,
-      getExpiredCheckInCutoff(getCurrentTime()),
+      getExpiredCheckInCutoff(now),
     );
     const appointment = await this.repository.findPatientAppointment(
       patient.id,
@@ -188,6 +230,14 @@ export class AppointmentsService {
             newSlot.doctorSchedule.doctorId,
             newSlot.startsAt,
             newSlot.endsAt,
+          );
+          await this.assertPatientDailyDoctorLimit(
+            client,
+            patient.id,
+            newSlot.doctorSchedule.doctorId,
+            newSlot.startsAt,
+            getCurrentTime(),
+            session.id,
           );
 
           const overlapping = await client.careSession.count({
@@ -271,6 +321,63 @@ export class AppointmentsService {
       await this.recordChange(client, user, 'APPOINTMENT_CANCEL', id);
     });
     return this.repository.findPatientAppointment(patient.id, id);
+  }
+
+  @Cron('0 0 18 * * *', { timeZone: CLINIC_TIME_ZONE })
+  async closeUnfinishedSessionsAtClinicClose(
+    now: Date = getCurrentTime(),
+    patientId?: string,
+  ): Promise<void> {
+    await this.repository.closeUnfinishedSessionsBefore(
+      getUnfinishedSessionCutoff(now),
+      patientId,
+    );
+  }
+
+  async assertPatientDailyDoctorLimit(
+    client: Prisma.TransactionClient,
+    patientId: string,
+    doctorId: string,
+    startsAt: Date,
+    now: Date = getCurrentTime(),
+    excludeCareSessionId?: string,
+  ): Promise<void> {
+    await this.repository.closeUnfinishedSessionsBefore(
+      getUnfinishedSessionCutoff(now),
+      patientId,
+      client,
+    );
+    await this.repository.expireMissedCheckInsForPatient(
+      patientId,
+      getExpiredCheckInCutoff(now),
+      client,
+    );
+
+    const dayStart = getClinicDayStart(startsAt);
+    const dailyAppointments = await client.careSession.count({
+      where: {
+        ...(excludeCareSessionId ? { id: { not: excludeCareSessionId } } : {}),
+        appointment: {
+          patientId,
+          status: { not: AppointmentStatus.CANCELLED },
+        },
+        status: {
+          notIn: [CareSessionStatus.CANCELLED, CareSessionStatus.NO_SHOW],
+        },
+        appointmentSlot: {
+          startsAt: {
+            gte: dayStart,
+            lt: new Date(dayStart.getTime() + CLINIC_DAY_MS),
+          },
+          doctorSchedule: { doctorId },
+        },
+      },
+    });
+    if (dailyAppointments >= MAX_DAILY_APPOINTMENTS_PER_DOCTOR) {
+      throw new ConflictException(
+        'Mỗi bệnh nhân chỉ được đặt tối đa 2 ca khám với cùng một bác sĩ trong ngày.',
+      );
+    }
   }
 
   private async requirePatient(userId: string) {

@@ -27,6 +27,7 @@ import { sqlTable } from '../database/utils/sql-table';
 import type { CurrentUserDto } from '../users/dto/responses/current-user.dto';
 import { RoleEnum } from '../users/constants/roles.constant';
 import { SchedulesService } from '../schedules/schedules.service';
+import { AppointmentsService } from '../appointments/appointments.service';
 import {
   ReceptionAppointmentStatus,
   ReceptionAppointmentsQueryDto,
@@ -144,6 +145,7 @@ export class ReceptionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly schedules: SchedulesService,
+    private readonly appointments: AppointmentsService,
   ) {}
 
   async listAppointments(query: ReceptionAppointmentsQueryDto) {
@@ -154,6 +156,7 @@ export class ReceptionService {
     const dateStart = new Date(`${dateStr}T00:00:00+07:00`);
     const dateEnd = new Date(dateStart.getTime() + 86400000);
     const now = getCurrentTime();
+    await this.appointments.closeUnfinishedSessionsAtClinicClose(now);
     await this.expireMissedCheckIns(now, { gte: dateStart, lt: dateEnd });
     const lateCutoff = getExpiredCheckInCutoff(now);
     const lateStart = dateStart > lateCutoff ? dateStart : lateCutoff;
@@ -340,6 +343,7 @@ export class ReceptionService {
 
   async getAppointment(id: string) {
     const now = getCurrentTime();
+    await this.appointments.closeUnfinishedSessionsAtClinicClose(now);
     await this.expireMissedCheckInsForAppointment(id, now);
     const appointment = await this.findAppointment(id);
     return this.presentAppointment(appointment, now);
@@ -691,6 +695,13 @@ export class ReceptionService {
               );
             }
             const patient = await this.resolvePatient(tx, input);
+            await this.appointments.assertPatientDailyDoctorLimit(
+              tx,
+              patient.id,
+              slot.doctorSchedule.doctorId,
+              slot.startsAt,
+              now,
+            );
             const overlapping = await tx.careSession.count({
               where: {
                 appointment: {

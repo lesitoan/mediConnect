@@ -6,6 +6,7 @@ docs
 
 # Keep explicitly maintained module tests and documentation in version control.
 !src/modules/providers/**/*.spec.ts
+!src/modules/appointments/**/*.spec.ts
 !src/modules/audit-logs/**/*.spec.ts
 !src/modules/specialties/**/*.spec.ts
 !src/modules/schedules/**/*.spec.ts
