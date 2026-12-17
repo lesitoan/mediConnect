@@ -28,6 +28,7 @@ import type { CurrentUserDto } from '../users/dto/responses/current-user.dto';
 import { RoleEnum } from '../users/constants/roles.constant';
 import { SchedulesService } from '../schedules/schedules.service';
 import { AppointmentsService } from '../appointments/appointments.service';
+import { compareQueueSessions } from '../queues/queues.service';
 import {
   ReceptionAppointmentStatus,
   ReceptionAppointmentsQueryDto,
@@ -450,43 +451,44 @@ export class ReceptionService {
       queueDate,
       status: { in: [...QUEUE_SESSION_STATUSES] },
     };
-    const [sessions, total] = await this.prisma.$transaction([
-      this.prisma.careSession.findMany({
-        where,
-        include: {
-          appointment: {
-            select: {
-              id: true,
-              appointmentCode: true,
-              reason: true,
-              patient: {
-                select: { patientCode: true, fullName: true, phone: true },
-              },
+    const allSessions = await this.prisma.careSession.findMany({
+      where,
+      include: {
+        appointment: {
+          select: {
+            id: true,
+            appointmentCode: true,
+            reason: true,
+            patient: {
+              select: { patientCode: true, fullName: true, phone: true },
             },
           },
-          appointmentSlot: {
-            include: {
-              doctorSchedule: {
-                include: {
-                  doctor: {
-                    select: {
-                      id: true,
-                      academicTitle: true,
-                      qualification: true,
-                      user: { select: { fullName: true } },
-                    },
+        },
+        appointmentSlot: {
+          include: {
+            doctorSchedule: {
+              include: {
+                doctor: {
+                  select: {
+                    id: true,
+                    academicTitle: true,
+                    qualification: true,
+                    user: { select: { fullName: true } },
                   },
                 },
               },
             },
           },
         },
-        orderBy: [{ queueNumber: 'asc' }, { id: 'asc' }],
-        skip: (query.page - 1) * query.limit,
-        take: query.limit,
-      }),
-      this.prisma.careSession.count({ where }),
-    ]);
+      },
+      orderBy: [{ queueNumber: 'asc' }, { id: 'asc' }],
+    });
+    const sorted = [...allSessions].sort(compareQueueSessions);
+    const total = sorted.length;
+    const sessions = sorted.slice(
+      (query.page - 1) * query.limit,
+      query.page * query.limit,
+    );
     return {
       items: sessions.map((session) => ({
         id: session.id,
@@ -980,12 +982,18 @@ export class ReceptionService {
     const session = careSessionId
       ? await tx.careSession.findUnique({
           where: { id: careSessionId },
-          include: { appointmentSlot: true },
+          include: {
+            appointmentSlot: true,
+            appointment: { select: { bookingSource: true } },
+          },
         })
       : await tx.careSession.findFirst({
           where: { appointmentId },
           orderBy: { appointmentSlot: { startsAt: 'asc' } },
-          include: { appointmentSlot: true },
+          include: {
+            appointmentSlot: true,
+            appointment: { select: { bookingSource: true } },
+          },
         });
     if (!session) throw new NotFoundException('Appointment session not found');
     const now = getCurrentTime();
@@ -1012,9 +1020,12 @@ export class ReceptionService {
         queuePosition: queueNumber,
         priorityType:
           priorityType ??
-          (session.appointmentSlot.startsAt < now
-            ? CareSessionPriorityType.APPOINTMENT_LATE
-            : CareSessionPriorityType.APPOINTMENT_ON_TIME),
+          (session.appointment?.bookingSource ===
+          AppointmentBookingSource.WALK_IN
+            ? CareSessionPriorityType.WALK_IN
+            : session.appointmentSlot.startsAt < now
+              ? CareSessionPriorityType.APPOINTMENT_LATE
+              : CareSessionPriorityType.APPOINTMENT_ON_TIME),
       },
     });
   }

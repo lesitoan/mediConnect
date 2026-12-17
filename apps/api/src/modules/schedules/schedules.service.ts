@@ -1714,12 +1714,7 @@ export class SchedulesService {
       const proposedResolution = exception.resolution;
       if (!proposedResolution)
         throw new ConflictException('The proposal has no resolution type');
-      const terminalCareSessionStatuses: CareSessionStatus[] = [
-        CareSessionStatus.COMPLETED,
-        CareSessionStatus.CANCELLED,
-        CareSessionStatus.NO_SHOW,
-      ];
-      if (terminalCareSessionStatuses.includes(exception.careSession.status)) {
+      if (exception.careSession.status !== CareSessionStatus.SCHEDULED) {
         throw new ConflictException(
           'The care session is no longer eligible for schedule resolution',
         );
@@ -1913,9 +1908,12 @@ export class SchedulesService {
     )
       return;
 
+    const reviewedBy =
+      leaveRequest.reviewedBy ??
+      (actor.role === UserRole.ADMIN ? actor.id : null);
     await this.repository.updateLeaveRequest(client, leaveRequestId, {
       status: LeaveRequestStatus.APPROVED,
-      reviewedBy: leaveRequest.reviewedBy ?? actor.id,
+      ...(reviewedBy ? { reviewedBy } : {}),
       reviewedAt: getCurrentTime(),
     });
     if (leaveRequest.doctorId && leaveRequest.endsAt) {
@@ -1944,7 +1942,7 @@ export class SchedulesService {
         result: AuditLogResult.SUCCESS,
         after: {
           status: LeaveRequestStatus.APPROVED,
-          reviewedBy: leaveRequest.reviewedBy ?? actor.id,
+          reviewedBy,
         },
       },
       client,
